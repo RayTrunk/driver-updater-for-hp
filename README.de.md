@@ -177,9 +177,31 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 Bisher lief das Tool nur auf zwei HP Pro Mini 400 G9 (Platform-ID `8AC9`) unter Windows 11 25H2.
 Die Treiberinstallation hat auf beiden funktioniert, das BIOS-Update von 02.22.01 auf 02.24.01 auf
 einem davon. Der BIOS-Teil wurde danach geändert und lief seitdem nicht erneut auf Hardware.
-Andere Modelle nutzen dasselbe Katalogformat, ausprobiert habe ich sie aber nicht. Auch das
-BIOS-Update mit aktivem BitLocker und der Lauf als SYSTEM sind noch ungetestet. Rückmeldungen zu
+Andere Modelle nutzen dasselbe Katalogformat, ausprobiert habe ich sie aber nicht. Als SYSTEM
+lief es über eine geplante Aufgabe, dabei gab es aber keine neuen Treiber mehr zu installieren. Das
+BIOS-Update mit aktivem BitLocker ist noch ungetestet. Rückmeldungen zu
 anderen Modellen sind als Issue willkommen.
+
+## Sicherheit
+
+`drivercli` braucht Adminrechte. Deshalb steht hier, was es damit macht.
+
+Treiberkatalog und SoftPaqs kommen per HTTPS von HP. Der Katalog muss gültig von HP signiert sein.
+Jedes SoftPaq muss zur SHA-256-Summe in diesem Katalog passen und ebenfalls von HP signiert sein,
+sonst wird es nicht geöffnet. Die Treiber installiert dann Windows selbst über `pnputil`, mit den
+üblichen Regeln für Treibersignaturen.
+
+Entpackt wird in einen Ordner, auf den nur Administratoren und SYSTEM Zugriff haben. Danach wird er
+gelöscht. Es gibt keine Telemetrie. Das Tool spricht nur mit HP und bei `drivercli update` mit
+GitHub. Ins BIOS schreibt es nur mit `firmware --flash-bios`.
+
+Auch die Grenzen solltest du kennen. Die EXE ist nicht signiert, und es gab keine professionelle
+Sicherheitsprüfung. Der Code entstand mit viel Hilfe einer KI und wurde auch mit KI geprüft. Ob ein
+Zertifikat gesperrt wurde, prüft das Tool nicht. Mit `--source` vertraut es dem angegebenen Ordner,
+dort sollten also nur Administratoren schreiben dürfen. Wer sichergehen will, liest den Quelltext
+und baut die EXE selbst.
+
+Sicherheitsprobleme bitte [vertraulich melden](SECURITY.md), nicht als öffentliches Issue.
 
 ## Grenzen
 

@@ -382,7 +382,12 @@ fn json_bei_fehler_und_neustart() {
     assert_eq!(t["version"], "2.0.0.0");
     assert_eq!(t["result"], "failed");
     assert_eq!(t["message"], "Code 5");
-    assert!(fs::read_to_string(&log).unwrap().contains("Code 5"));
+    let inhalt = fs::read_to_string(&log).unwrap();
+    assert!(inhalt.contains("Code 5"));
+    assert!(inhalt.starts_with('\u{feff}'), "sonst zeigt Windows PowerShell falsche Umlaute");
+    Report::new(true, &log, None).line("zweiter Lauf");
+    let inhalt = fs::read_to_string(&log).unwrap();
+    assert_eq!(inhalt.matches('\u{feff}').count(), 1, "nur am Anfang");
 }
 
 #[test]

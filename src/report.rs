@@ -121,7 +121,13 @@ impl Report {
             reboot: false,
         };
         match file {
-            Ok(f) => report.log = Some(f),
+            Ok(mut f) => {
+                // Mit BOM erkennt auch Windows PowerShell 5.1 die Umlaute.
+                if f.metadata().is_ok_and(|m| m.len() == 0) {
+                    f.write_all("\u{feff}".as_bytes()).ok();
+                }
+                report.log = Some(f);
+            }
             Err(e) => report.line(&t!("Hinweis: Log {} nicht beschreibbar ({e})", "Note: log {} not writable ({e})", log.display())),
         }
         report

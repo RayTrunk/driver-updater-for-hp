@@ -172,9 +172,31 @@ Deployment tools should treat 0 and 3010 as success.
 So far, the tool has only been tested on two HP Pro Mini 400 G9 (platform ID `8AC9`) with
 Windows 11 25H2. Driver installation worked on both, the BIOS update from 02.22.01 to 02.24.01 on
 one of them. The BIOS part has been changed since then and has not been run on hardware again.
-Other models use the same catalog format, but I have not tried them. The BIOS update with
-active BitLocker and running as SYSTEM are untested as well. Reports about other models are
+Other models use the same catalog format, but I have not tried them. It also ran
+as SYSTEM from a scheduled task, but there were no new drivers left to install in that test. The
+BIOS update with active BitLocker is untested. Reports about other models are
 welcome as an issue.
+
+## Security
+
+`drivercli` needs administrator rights, so here is what it does with them.
+
+The driver catalog and the SoftPaqs come from HP over HTTPS. The catalog must carry a valid
+signature from HP. Each SoftPaq must match the SHA-256 value in that catalog and be signed by HP as
+well, otherwise it is not opened. The drivers are then installed by Windows itself through
+`pnputil`, which applies its usual driver signature rules.
+
+Files are unpacked in a folder that only administrators and SYSTEM can access, and deleted
+afterwards. There is no telemetry. The tool only contacts HP, and GitHub if you run
+`drivercli update`. It writes to the BIOS only with `firmware --flash-bios`.
+
+You should also know the limits. The EXE is not code-signed, and there has been no professional
+security audit. The code was written with a lot of help from an AI assistant and reviewed with AI
+as well. Certificate revocation is not checked. With `--source`, the tool trusts the folder you
+point it to, so only administrators should be able to write there. If you want to be sure, read the
+source and build it yourself.
+
+Please report security problems [privately](SECURITY.md) instead of opening a public issue.
 
 ## Limits
 
