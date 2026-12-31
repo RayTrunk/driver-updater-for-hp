@@ -91,6 +91,8 @@ that drivers are missing or outdated.
 Without `--source` every client downloads directly from HP. With `--source` it uses prepared
 drivers and needs no internet access.
 
+For Microsoft Intune there is a [guide with sample scripts](docs/intune.md).
+
 Prepare a driver folder on any Windows PC:
 
 ```text

@@ -94,6 +94,8 @@ Code 10 heißt, dass Treiber fehlen oder veraltet sind.
 Ohne `--source` lädt jeder Client direkt von HP. Mit `--source` nimmt er
 vorbereitete Treiber und braucht kein Internet.
 
+Für Microsoft Intune gibt es eine [englische Anleitung mit Beispielskripten](docs/intune.md).
+
 Treiberordner vorbereiten, auf einem beliebigen Windows-PC:
 
 ```text
