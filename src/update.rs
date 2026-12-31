@@ -143,6 +143,19 @@ pub fn replace_exe(new: &Path, checksum: &str, exe: &Path) -> anyhow::Result<()>
     })
 }
 
+/// Winget legt portable Programme unter `WinGet\Packages` ab und startet sie über eine
+/// Verknüpfung in `WinGet\Links`. Ersetzen würden wir womöglich nur die Verknüpfung.
+pub fn in_winget_folder(exe: &Path) -> bool {
+    let parts: Vec<String> = exe.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect();
+    parts.windows(2).any(|w| w[0] == "winget" && (w[1] == "packages" || w[1] == "links"))
+}
+
+pub fn managed_by_winget() -> bool {
+    std::env::current_exe().is_ok_and(|exe| {
+        in_winget_folder(&exe) || fs::canonicalize(&exe).is_ok_and(|target| in_winget_folder(&target))
+    })
+}
+
 /// Entfernt die Vorgängerversion eines früheren Updates.
 pub fn remove_old_exe() {
     if let Ok(exe) = std::env::current_exe() {

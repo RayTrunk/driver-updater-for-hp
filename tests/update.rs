@@ -1,6 +1,6 @@
 use drivercli::package::sha256_file;
 use drivercli::update::{
-    PUBLIC_KEYS, Version, download_version, latest_version, parse_checksum, replace_exe, verify_signature,
+    PUBLIC_KEYS, Version, download_version, in_winget_folder, latest_version, parse_checksum, replace_exe, verify_signature,
     version_from_url,
 };
 use std::fs;
@@ -115,4 +115,18 @@ fn signatur_von_rsign() {
     let text = |n: &str| fs::read_to_string(dir.join(n)).unwrap();
     let schluessel = text("key.pub").lines().last().unwrap().trim().to_string();
     verify_signature(&fs::read(dir.join("datei")).unwrap(), &text("datei.minisig"), &[&schluessel]).unwrap();
+}
+
+#[test]
+fn winget_installation_erkennen() {
+    for ja in [
+        r"C:\Users\a\AppData\Local\Microsoft\WinGet\Packages\RayTrunk.drivercli_Source\drivercli.exe",
+        r"C:\Users\a\AppData\Local\Microsoft\WinGet\Links\drivercli.exe",
+        r"\\?\C:\Program Files\winget\packages\RayTrunk.drivercli\drivercli.exe",
+    ] {
+        assert!(in_winget_folder(ja.as_ref()), "{ja}");
+    }
+    for nein in [r"C:\temp\drivercli.exe", r"C:\winget\drivercli.exe", r"C:\Packages\WinGet\drivercli.exe"] {
+        assert!(!in_winget_folder(nein.as_ref()), "{nein}");
+    }
 }

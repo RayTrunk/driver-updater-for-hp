@@ -17,12 +17,13 @@ use drivercli::{complain, fail, say, t};
 use drivercli::system::{
     BIOS_PENDING, BIOS_RUNNING, RunLock, SystemInfo, WorkDir, owned_by_admin, read_bios_version, read_system, remove_leftovers, require_admin, windows_dir,
 };
-use drivercli::update::{current_version, install_version, latest_version, remove_old_exe};
+use drivercli::update::{current_version, install_version, latest_version, managed_by_winget, remove_old_exe};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use windows::Win32::System::Console::SetConsoleCtrlHandler;
 
+const WINGET_ID: &str = "RayTrunk.drivercli";
 const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn main() {
@@ -55,12 +56,17 @@ fn update(args: &UpdateArgs) -> anyhow::Result<i32> {
         say!("drivercli ist aktuell.", "drivercli is up to date.");
         return Ok(0);
     }
+    if managed_by_winget() {
+        say!("Neue Version verfügbar. drivercli wurde mit Winget installiert, einspielen mit: winget upgrade {WINGET_ID}", "New version available. drivercli was installed with winget, apply it with: winget upgrade {WINGET_ID}");
+        // --install hat nichts eingespielt, das darf nicht wie ein Erfolg aussehen.
+        return Ok(if args.install { 1 } else { UPDATES_AVAILABLE });
+    }
     if !args.install {
         say!("Neue Version verfügbar. Einspielen mit: drivercli update --install", "New version available. Apply it with: drivercli update --install");
         return Ok(UPDATES_AVAILABLE);
     }
     install_version(latest)?;
-    say!("Prüfsumme stimmt, drivercli {latest} ist eingespielt.", "Checksum verified, drivercli {latest} is in place.");
+    say!("Signatur und Prüfsumme stimmen, drivercli {latest} ist eingespielt.", "Signature and checksum verified, drivercli {latest} is in place.");
     Ok(0)
 }
 
