@@ -14,7 +14,7 @@ that updates the BIOS.
 > does it provide support. HP is a trademark of HP Inc. and is mentioned here only to say which
 > devices the tool is made for. Use it at your own risk, especially the BIOS update.
 
-![drivercli help output in a Windows console](assets/screenshot.png)
+![drivercli scan and firmware on an HP Pro Mini 400 G9](assets/screenshot-scan.png)
 
 ## By hand
 
@@ -25,6 +25,8 @@ drivercli info       model, platform ID and Windows version
 drivercli scan       show missing and outdated drivers, install nothing
 drivercli install    download and install matching drivers
 ```
+
+![drivercli help output in a Windows console](assets/screenshot.png)
 
 `scan` and `install` remember in `C:\Windows\drivercli\cache.json` which packages have been
 checked. If everything is up to date, later runs only download the HP catalog. A package is

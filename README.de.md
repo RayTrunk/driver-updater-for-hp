@@ -15,7 +15,7 @@ einen eigenen Befehl.
 > sagen, für welche Geräte das Tool gedacht ist. Nutzung auf eigene Gefahr, besonders beim
 > BIOS-Update.
 
-![Hilfe von drivercli in der Windows-Konsole, englische Ausgabe](assets/screenshot.png)
+![drivercli scan und firmware auf einem HP Pro Mini 400 G9, englische Ausgabe](assets/screenshot-scan.png)
 
 ## Von Hand
 
@@ -26,6 +26,8 @@ drivercli info       Modell, Platform-ID und Windows-Version
 drivercli scan       fehlende und veraltete Treiber anzeigen, nichts installieren
 drivercli install    passende Treiber laden und installieren
 ```
+
+![Hilfe von drivercli in der Windows-Konsole, englische Ausgabe](assets/screenshot.png)
 
 `scan` und `install` merken sich in `C:\Windows\drivercli\cache.json`, welche Pakete schon
 geprüft sind. Ist alles aktuell, laden weitere Läufe nur den HP-Katalog. Neu geladen
