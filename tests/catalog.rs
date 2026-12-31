@@ -1,0 +1,93 @@
+use drivercli::catalog::{available_versions, catalog_url, driver_packages, fetch_catalog_from, parse_catalog};
+use drivercli::outcome::AppError;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+
+const FIXTURE: &str = include_str!("fixtures/catalog.xml");
+
+#[test]
+fn katalog_lesen() {
+    let alle = parse_catalog(FIXTURE).unwrap();
+    assert_eq!(alle.len(), 9, "ersetzte Pakete zählen nicht");
+    let hid = alle.iter().find(|p| p.id == "sp900007").unwrap();
+    assert_eq!(hid.name, "Example Event Filter Driver");
+    assert_eq!(hid.category, "Driver - Chipset");
+    assert_eq!(hid.version, "2.2.0.10");
+    assert!(hid.url.starts_with("https://ftp.hp.com/pub/softpaq/"));
+    assert!(hid.url.ends_with("/sp900007.exe"));
+    assert_eq!(hid.sha256.as_ref().unwrap().len(), 64);
+    assert!(hid.size > 0);
+    assert_eq!(hid.hardware_ids, [r"ACPI\TEST0002", r"ACPI\TEST0003"]);
+}
+
+#[test]
+fn nur_treiber_in_neuester_version() {
+    let mut ids: Vec<_> =
+        driver_packages(parse_catalog(FIXTURE).unwrap()).into_iter().map(|p| p.id).collect();
+    ids.sort();
+    assert_eq!(ids, ["sp900006", "sp900007", "sp900008"]);
+}
+
+#[test]
+fn kaputtes_xml() {
+    assert!(parse_catalog("<ImagePal><Solutions>").is_err());
+    assert!(parse_catalog("<html></html>").is_err());
+}
+
+#[test]
+fn adresse_ist_klein_geschrieben() {
+    assert_eq!(
+        catalog_url("https://x/ref", "8B41", &"win11-25H2".parse().unwrap()),
+        "https://x/ref/8b41/8b41_64_11.0.25h2.cab"
+    );
+    assert!(catalog_url("b", "8b41", &"win10-22H2".parse().unwrap()).ends_with("_64_10.0.22h2.cab"));
+}
+
+#[test]
+fn verfuegbare_versionen() {
+    let xml = "<ImagePal><Platform><SystemID>8B41</SystemID>\
+        <OS><OSReleaseIdFilename>22H2</OSReleaseIdFilename><IsWindows11>false</IsWindows11></OS>\
+        <OS><OSReleaseIdFilename>25H2</OSReleaseIdFilename><IsWindows11>true</IsWindows11></OS>\
+        </Platform></ImagePal>";
+    let v: Vec<_> =
+        available_versions(xml, "8b41").unwrap().iter().map(ToString::to_string).collect();
+    assert_eq!(v, ["win10-22H2", "win11-25H2"]);
+    assert!(available_versions(xml, "ffff").unwrap().is_empty());
+}
+
+fn server(antwort: &'static str) -> String {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let adresse = format!("http://{}", l.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let mut s = s.unwrap();
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(antwort.as_bytes());
+        }
+    });
+    adresse
+}
+
+#[test]
+fn server_nicht_erreichbar_oder_defekt() {
+    let os = "win11-25H2".parse().unwrap();
+    let e = fetch_catalog_from("http://127.0.0.1:1", "8b41", &os).unwrap_err();
+    assert!(matches!(e, AppError::Source(_)), "{e}");
+    let kaputt = server("HTTP/1.1 500 Fehler\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    let e = fetch_catalog_from(&kaputt, "8b41", &os).unwrap_err();
+    assert!(matches!(e, AppError::Source(_)), "{e}");
+}
+
+#[test]
+fn unsignierter_katalog_wird_abgelehnt() {
+    let s = server("HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nMSCF");
+    let e = fetch_catalog_from(&s, "8b41", &"win11-25H2".parse().unwrap()).unwrap_err();
+    assert!(matches!(e, AppError::Source(_)), "{e}");
+}
+
+#[test]
+fn ungueltige_platform_id() {
+    let os = "win11-25H2".parse().unwrap();
+    let e = fetch_catalog_from("http://127.0.0.1:1", r"..\x", &os).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+}

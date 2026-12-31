@@ -1,0 +1,374 @@
+use anyhow::anyhow;
+use drivercli::bitlocker::{BitLocker, read_bitlocker, require_recovery_key};
+use drivercli::cache::Cache;
+use drivercli::catalog::{CatalogPackage, bios_package, driver_packages, fetch_catalog, firmware_packages};
+use drivercli::cli::{self, Command, FetchArgs, FirmwareArgs, InstallArgs, ScanArgs};
+use drivercli::components::{Comparison, fetch_ssd_package, read_disks, read_tpm, tpm_offer};
+use drivercli::devices::{Device, list_devices};
+use drivercli::firmware::{BiosState, bios_state, flash_bios, flash_result, warning};
+use drivercli::install::{Host, LocalSource, OnlineSource, TOTAL_LIMIT, WindowsHost, install};
+use drivercli::lang;
+use drivercli::manifest::build_store;
+use drivercli::outcome::{AppError, DriverResult, REBOOT_REQUIRED, UPDATES_AVAILABLE, overall_exit_code};
+use drivercli::report::{Report, version_text, write_scan_json};
+use drivercli::runner::RunResult;
+use drivercli::select::{Reason, select};
+use drivercli::{complain, say, t};
+use drivercli::system::{
+    BIOS_PENDING, RunLock, SystemInfo, WorkDir, read_bios_version, read_system, remove_leftovers, require_admin, windows_dir,
+};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+const RUN_LOCK: &str = r"Global\drivercli";
+const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+fn main() {
+    lang::set(lang::choose(std::env::args().skip(1)));
+    let code = match cli::parse().command {
+        Command::Info => info(),
+        Command::Scan(args) => scan(&args),
+        Command::Fetch(args) => fetch(&args),
+        Command::Install(args) => Ok(install_command(&args)),
+        Command::Firmware(args) if args.flash_bios => Ok(flash_command(&args)),
+        Command::Firmware(_) => firmware(),
+    };
+    std::process::exit(code.unwrap_or_else(|e| {
+        complain!("Fehler: {e:#}", "Error: {e:#}");
+        error_code(&e)
+    }));
+}
+
+fn error_code(e: &anyhow::Error) -> i32 {
+    e.downcast_ref::<AppError>().map_or(1, AppError::exit_code)
+}
+
+/// Im Windows-Ordner, weil dort nur Administratoren schreiben dürfen.
+fn windows_file(path: &str) -> PathBuf {
+    windows_dir().unwrap_or_else(|_| r"C:\Windows".into()).join(path)
+}
+
+fn cache_file() -> PathBuf {
+    windows_file(r"drivercli\cache.json")
+}
+
+fn info() -> anyhow::Result<i32> {
+    let s = read_system()?;
+    say!("Hersteller:  {}", "Manufacturer: {}", s.manufacturer);
+    say!("Modell:      {}", "Model:        {}", s.model);
+    say!("Platform-ID: {}", "Platform ID:  {}", s.platform_id);
+    say!("Windows:     {}", "Windows:      {}", s.os);
+    Ok(0)
+}
+
+fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
+    let sys = read_system()?;
+    sys.require_hp()?;
+    let devices = list_devices()?;
+    let work;
+    let mut settled = HashSet::new();
+    let store = match &args.source {
+        Some(source) => LocalSource::new(source, &sys).stock()?,
+        None => {
+            say!("Zum Vergleichen werden neue Pakete von HP geladen, installiert wird nichts.", "New packages are downloaded from HP for comparison, nothing is installed.");
+            work = WorkDir::create()?;
+            let mut online = OnlineSource::new(&sys, work.path(), None, Cache::load(&cache_file()));
+            let store = online.overview(&devices, &mut |t| println!("{t}"))?;
+            // Ohne Adminrechte nicht möglich, der nächste Lauf lädt dann erneut.
+            online.cache.save(&cache_file()).ok();
+            settled = online.settled_packages(&devices);
+            store
+        }
+    };
+    let mut candidates = select(&store.manifest, &devices, &[]);
+    // Darüber hat Windows bei install schon entschieden.
+    candidates.retain(|c| c.reason != Reason::Unclear || !settled.contains(&c.driver.package_id));
+    let code = if !store.failures.is_empty() {
+        1
+    } else if candidates.iter().any(|c| c.reason != Reason::Unclear) {
+        UPDATES_AVAILABLE
+    } else {
+        0
+    };
+    if let Some(json) = &args.json {
+        write_scan_json(json, &sys, &candidates, &store.failures, code)?;
+    }
+    let (unclear, open): (Vec<_>, Vec<_>) =
+        candidates.into_iter().partition(|c| c.reason == Reason::Unclear);
+    println!();
+    for c in &open {
+        let installed = c.installed.as_ref().map_or("-".into(), |i| version_text(i.version));
+        let label = if c.reason == Reason::Missing { t!("FEHLT  ", "MISSING") } else { t!("VERALTET", "OUTDATED") };
+        println!("{label:<9} {}", c.device);
+        println!("          {installed} -> {} ({})", version_text(c.driver.info.version), c.driver.package_name);
+    }
+    if open.is_empty() {
+        say!("Keine fehlenden oder veralteten Treiber gefunden.", "No missing or outdated drivers found.");
+    }
+    if !unclear.is_empty() {
+        say!("\nBei {} weiteren Treibern entscheidet Windows während der Installation:", "\nFor {} more drivers Windows decides during installation:", unclear.len());
+        for c in &unclear {
+            println!("          {} ({})", c.device, c.driver.package_name);
+        }
+    }
+    Ok(code)
+}
+
+fn firmware() -> anyhow::Result<i32> {
+    let sys = read_system()?;
+    sys.require_hp()?;
+    let all = fetch_catalog(&sys.platform_id, &sys.os)?;
+    let devices = list_devices()?;
+    let installed = read_bios_version()?;
+    say!("BIOS installiert: {installed}", "BIOS installed:   {installed}");
+    match read_bitlocker() {
+        Ok(state) => println!("BitLocker:        {state}"),
+        Err(_) if require_admin().is_err() => say!("BitLocker:        nur mit Adminrechten lesbar", "BitLocker:        requires administrator rights"),
+        Err(e) => println!("BitLocker:        {e:#}"),
+    }
+    let mut code = 0;
+    match bios_package(&all).and_then(|p| Some((p, p.bios.as_ref()?))) {
+        Some((package, bios)) => {
+            say!("BIOS bei HP:      {} Ver. {} ({})", "BIOS at HP:       {} Ver. {} ({})", bios.family, bios.version, package.id);
+            match bios_state(&installed, bios)? {
+                BiosState::Current => say!("Das BIOS ist aktuell.", "The BIOS is up to date."),
+                BiosState::Outdated => {
+                    code = UPDATES_AVAILABLE;
+                    say!(
+                        "\nUpdate verfügbar. Starten mit: drivercli firmware --flash-bios\n\n{}",
+                        "\nUpdate available. Start with: drivercli firmware --flash-bios\n\n{}",
+                        warning()
+                    );
+                }
+            }
+        }
+        None => say!("HP nennt für dieses Modell kein BIOS-Paket.", "HP lists no BIOS package for this model."),
+    }
+    print_components(&firmware_packages(&all), &devices);
+    Ok(code)
+}
+
+/// Zeigt nur Firmware, die zu eingebauten oder angeschlossenen Geräten gehört.
+fn print_components(packages: &[&CatalogPackage], devices: &[Device]) {
+    let mut links: Vec<&CatalogPackage> = Vec::new();
+    println!();
+    match read_tpm() {
+        Ok(None) => say!("TPM:  keines gefunden", "TPM:  none found"),
+        Ok(Some(tpm)) => {
+            let offer = tpm_offer(&tpm, packages);
+            println!("TPM:  {} {}, {}", tpm.vendor, tpm.version, comparison_text(offer.as_ref().map(|(_, c)| c)));
+            links.extend(offer.filter(|(_, c)| *c != Comparison::Current).map(|(p, _)| p));
+        }
+        Err(_) if require_admin().is_err() => say!("TPM:  nur mit Adminrechten lesbar", "TPM:  requires administrator rights"),
+        Err(e) => say!("TPM:  nicht lesbar ({e:#})", "TPM:  not readable ({e:#})"),
+    }
+
+    // Dock-Firmware nennt Geräte-IDs, SSD-Pakete nur eine Modellliste in der CVA-Datei.
+    let mut ssd = Vec::new();
+    let candidates = packages.iter().filter(|p| p.category == "Firmware" && !p.name.contains("TPM"));
+    for package in candidates {
+        match fetch_ssd_package(package) {
+            Ok(details) => ssd.push((*package, details)),
+            Err(e) => say!("Hinweis: {} nicht prüfbar ({e:#})", "Note: {} cannot be checked ({e:#})", package.name),
+        }
+    }
+    match read_disks() {
+        Ok(disks) => {
+            for disk in disks {
+                let offer = ssd.iter().find_map(|(p, details)| Some((*p, details.offer(&disk)?)));
+                let text = comparison_text(offer.as_ref().map(|(_, c)| c));
+                println!("Disk: {}, Firmware {}, {text}", disk.model, disk.firmware);
+                links.extend(offer.filter(|(_, c)| *c != Comparison::Current).map(|(p, _)| p));
+            }
+        }
+        Err(e) => say!("Disk: nicht lesbar ({e:#})", "Disk: not readable ({e:#})"),
+    }
+
+    for dock in packages.iter().filter(|p| p.hardware_ids.iter().any(|id| devices.iter().any(|d| d.ids.contains(id)))) {
+        say!("Dock: {}, bei HP: {}", "Dock: {}, at HP: {}", dock.name, dock.version);
+        links.push(dock);
+    }
+
+    if !links.is_empty() {
+        say!("\nDiese Firmware installiert drivercli nicht. Nur bei Bedarf von Hand, vorher Daten sichern:", "\ndrivercli does not install this firmware. Only by hand if needed, back up your data first:");
+        let mut shown = HashSet::new();
+        for p in links.iter().filter(|p| shown.insert(&p.id)) {
+            println!("  {}\n    {}", p.name, p.url);
+        }
+    }
+}
+
+fn comparison_text(comparison: Option<&Comparison>) -> String {
+    match comparison {
+        None => t!("bei HP nichts Passendes", "nothing matching at HP"),
+        Some(Comparison::Current) => t!("aktuell", "up to date"),
+        Some(Comparison::Newer(version)) => t!("neuer bei HP: {version}", "newer at HP: {version}"),
+        Some(Comparison::Different(version)) => t!("abweichend, bei HP: {version}", "different, at HP: {version}"),
+    }
+}
+
+fn flash_command(args: &FirmwareArgs) -> i32 {
+    with_report(args.log.as_deref(), args.json.as_deref(), args.silent, |sys, rep| run_flash(args, sys, rep))
+}
+
+fn run_flash(args: &FirmwareArgs, sys: &SystemInfo, rep: &mut Report) -> anyhow::Result<i32> {
+    let all = fetch_catalog(&sys.platform_id, &sys.os)?;
+    let Some((package, bios)) = bios_package(&all).and_then(|p| Some((p, p.bios.as_ref()?))) else {
+        return Err(AppError::UnknownPlatform(t!("HP nennt für dieses Modell kein BIOS-Paket", "HP lists no BIOS package for this model")).into());
+    };
+    let installed = read_bios_version()?;
+    rep.line(&t!("BIOS installiert: {installed}, bei HP: {} Ver. {}", "BIOS installed: {installed}, at HP: {} Ver. {}", bios.family, bios.version));
+    if bios_state(&installed, bios)? == BiosState::Current {
+        rep.line(&t!("Das BIOS ist aktuell.", "The BIOS is up to date."));
+        return Ok(0);
+    }
+    // Windows meldet bis zum Neustart die alte Version.
+    if BIOS_PENDING.is_set() {
+        rep.line(&t!("Ein BIOS-Update wartet schon auf den Neustart.", "A BIOS update is already waiting for the restart."));
+        return Ok(REBOOT_REQUIRED);
+    }
+    let bitlocker = read_bitlocker()?;
+    rep.line(&format!("BitLocker: {bitlocker}"));
+    require_recovery_key(&bitlocker)?;
+    warning().lines().for_each(|l| rep.line(l));
+    let work = WorkDir::create()?;
+    let run = flash_bios(package, args.password_file.as_deref(), work.path(), &mut |t| rep.line(t))?;
+    let result = flash_result(run);
+    let written = result == DriverResult::InstalledRebootRequired || run == RunResult::TimedOut;
+    if written && let Err(e) = BIOS_PENDING.set() {
+        rep.line(&t!("Hinweis: Merker für den Neustart nicht gesetzt ({e:#})", "Note: restart marker not set ({e:#})"));
+    }
+    rep.package(&package.id, &package.name, &package.version, &result);
+    if result == DriverResult::InstalledRebootRequired {
+        match read_bitlocker() {
+            Ok(BitLocker::On { .. }) => rep.line(
+                &t!("ACHTUNG: BitLocker ist noch aktiv. Windows kann beim Neustart nach dem Wiederherstellungsschlüssel fragen.", "CAUTION: BitLocker is still active. Windows may ask for the recovery key on restart."),
+            ),
+            Ok(state) => rep.line(&format!("BitLocker: {state}")),
+            Err(e) => rep.line(&t!("Hinweis: {e:#}", "Note: {e:#}")),
+        }
+    }
+    if run == RunResult::TimedOut {
+        work.keep();
+    } else {
+        remove_work_dir(work, true, rep);
+    }
+    Ok(overall_exit_code(&[result]))
+}
+
+fn remove_work_dir(work: WorkDir, loaded: bool, rep: &mut Report) {
+    let path = work.path().to_path_buf();
+    match work.remove() {
+        Ok(()) if loaded => rep.line(&t!("Aufgeräumt: geladene Pakete gelöscht", "Cleaned up: downloaded packages deleted")),
+        Ok(()) => {}
+        Err(e) => rep.line(&t!("Hinweis: {} nicht vollständig gelöscht ({e})", "Note: {} not completely deleted ({e})", path.display())),
+    }
+}
+
+fn fetch(args: &FetchArgs) -> anyhow::Result<i32> {
+    let work = WorkDir::create()?;
+    let mut code = 0;
+    for platform in args.platform.iter().map(|p| p.trim()) {
+        say!("Modell {platform}, {}", "Model {platform}, {}", args.os);
+        let result = fetch_catalog(platform, &args.os).map_err(anyhow::Error::from).and_then(|all| {
+            build_store(platform, &args.os, &driver_packages(all), &args.out, work.path(), None, &mut |t| {
+                println!("{t}");
+            })
+        });
+        // Ein fehlerhaftes Modell hält die übrigen nicht auf.
+        let model_code = match result {
+            Ok(store) => {
+                say!("{} INF-Treiber in {}", "{} INF drivers in {}", store.manifest.drivers.len(), store.base.display());
+                if !store.failures.is_empty() {
+                    say!("{} Pakete fehlgeschlagen", "{} packages failed", store.failures.len());
+                }
+                i32::from(!store.failures.is_empty())
+            }
+            Err(e) => {
+                complain!("Fehler bei {platform}: {e:#}", "Error for {platform}: {e:#}");
+                error_code(&e)
+            }
+        };
+        if code == 0 {
+            code = model_code;
+        }
+    }
+    Ok(code)
+}
+
+/// Rahmen für alles, was den Rechner verändert: Log, Rechte, Sperre, Aufräumen.
+fn with_report(
+    log: Option<&Path>,
+    json: Option<&Path>,
+    silent: bool,
+    action: impl FnOnce(&SystemInfo, &mut Report) -> anyhow::Result<i32>,
+) -> i32 {
+    let log = log.map_or_else(|| windows_file(r"Logs\drivercli\drivercli.log"), Path::to_path_buf);
+    let mut rep = Report::new(silent, &log, json);
+    let sys = read_system();
+    let code = match run_locked(&sys, &mut rep, action) {
+        Ok(code) => code,
+        Err(e) => {
+            rep.line(&t!("Fehler: {e:#}", "Error: {e:#}"));
+            error_code(&e)
+        }
+    };
+    rep.finish(sys.as_ref().ok(), code);
+    code
+}
+
+fn run_locked(
+    sys: &anyhow::Result<SystemInfo>,
+    rep: &mut Report,
+    action: impl FnOnce(&SystemInfo, &mut Report) -> anyhow::Result<i32>,
+) -> anyhow::Result<i32> {
+    require_admin()?;
+    let sys = sys.as_ref().map_err(|e| anyhow!("{e:#}"))?;
+    sys.require_hp()?;
+    let _lock = RunLock::acquire(RUN_LOCK)?;
+    rep.line(&format!(
+        "drivercli {}: {} ({}), {}",
+        env!("CARGO_PKG_VERSION"),
+        sys.model,
+        sys.platform_id,
+        sys.os
+    ));
+    let leftovers = remove_leftovers(&windows_file("Temp"), LEFTOVER_AGE);
+    if leftovers > 0 {
+        rep.line(&t!("Aufgeräumt: {leftovers} Arbeitsordner abgebrochener Läufe gelöscht", "Cleaned up: {leftovers} work folders of aborted runs deleted"));
+    }
+    action(sys, rep)
+}
+
+fn install_command(args: &InstallArgs) -> i32 {
+    with_report(args.log.as_deref(), args.json.as_deref(), args.silent, |sys, rep| run_install(args, sys, rep))
+}
+
+fn run_install(args: &InstallArgs, sys: &SystemInfo, rep: &mut Report) -> anyhow::Result<i32> {
+    let work = WorkDir::create()?;
+    let deadline = Instant::now() + TOTAL_LIMIT;
+    let cache = if args.recheck { Cache::default() } else { Cache::load(&cache_file()) };
+    let mut online = OnlineSource::new(sys, work.path(), Some(deadline), cache);
+    let mut local = args.source.as_ref().map(|dir| LocalSource::new(dir, sys));
+    let mut source = |devices: &[Device], rep: &mut Report| match &mut local {
+        Some(local) => local.stock(),
+        None => online.stock(devices, &args.skip_class, &mut |t| rep.line(t)),
+    };
+    let results = install(&WindowsHost, &mut source, &args.skip_class, work.path(), deadline, rep)?;
+    if args.source.is_none() {
+        // Ohne Cache lädt der nächste Lauf nur mehr, das Ergebnis bleibt gültig.
+        let saved = WindowsHost.devices().and_then(|devices| {
+            online.settle(&devices, &args.skip_class, &results);
+            online.cache.save(&cache_file())
+        });
+        if let Err(e) = saved {
+            rep.line(&t!("Hinweis: {} nicht beschreibbar ({e:#})", "Note: {} not writable ({e:#})", cache_file().display()));
+        }
+    }
+    let loaded = if args.source.is_some() { !results.is_empty() } else { online.loaded() };
+    drop(online);
+    remove_work_dir(work, loaded, rep);
+    let results: Vec<_> = results.into_iter().map(|(_, r)| r).collect();
+    Ok(overall_exit_code(&results))
+}

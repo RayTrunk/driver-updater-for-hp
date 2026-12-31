@@ -1,0 +1,91 @@
+# HP-Katalog und SoftPaqs: geprüftes Verhalten
+
+Geprüft am 30.12.2026 mit Platform-ID `8b41` (EliteBook 830/840/860 G10,
+ZBook Firefly G10, EliteBook 1040 G10), Windows 11 25H2. Andere Modelle sind
+nicht geprüft.
+
+## Adressen
+
+- Modellliste: `https://hpia.hpcloud.hp.com/ref/platformList.cab`
+- Katalog: `https://hpia.hpcloud.hp.com/ref/8b41/8b41_64_11.0.25h2.cab`
+- Der Dateiname ist **klein geschrieben**. `25H2` ergibt 404.
+- Beide CABs sind gültig von HP Inc. signiert und enthalten je eine XML-Datei
+  (UTF-8 mit BOM, kein Namespace).
+
+## Modellliste
+
+`/ImagePal/Platform` mit `SystemID`, mehreren `ProductName` und je
+Windows-Version einem `OS`: `OSReleaseIdFilename` (z. B. `25H2`),
+`OSBuildId`, `IsWindows11` (`true`/`false`).
+
+## Katalog
+
+Aktuelle Pakete: `/ImagePal/Solutions/UpdateInfo`. Ersetzte Pakete stehen
+getrennt in `Solutions-Superseded` und werden nicht verwendet.
+
+| Feld | Beispiel |
+|---|---|
+| `Id` | `sp174156` |
+| `Name`, `Version` | `HP 5G Mobile Broadband Wireless`, `1.3.4.6` |
+| `Category` | `Driver - Network` |
+| `Url` | `ftp.hp.com/pub/softpaq/...` ohne Schema, per `https://` abrufbar |
+| `SHA256`, `Size` | Hex in Großbuchstaben, Bytes |
+
+Kategorien: `BIOS - System Firmware`, `Diagnostic`, `Dock - Firmware and Driver`,
+`Driver - Audio`, `Driver - Chipset`, `Driver - Enabling`, `Driver - Graphics`,
+`Driver - Keyboard, Mouse and Input Devices`, `Driver - Network`,
+`Driver - Storage`, `Firmware`, `Manageability - Driver Pack`,
+`Software - Security`, `Software - Solutions`, `Utility - Tools`
+
+Geräte: `/ImagePal/Devices/Device` mit `DeviceId`, `HardwareId` (kann leer
+sein), `DriverDate` (MM/TT/JJJJ), `DriverVersion` und
+`Solutions/UpdateInfo[@IdRef]` als Verweis auf das Paket. Nicht jedes
+Treiberpaket hat Geräteverweise (hier `sp154708` und `sp151555`).
+
+## Entpacken
+
+`spNNNNN.exe /s /e /f "<Ordner>"`
+
+- Pfad mit Leerzeichen und Umlaut funktioniert
+- alle Pakete mit Adminrechten getestet, `sp157308` zusätzlich mit deaktivierter
+  Administratorengruppe (`runas /trustlevel:0x20000`)
+- als SYSTEM nicht getestet
+- 28 von 28 Paketen entpackt, 0 bis 79 Sekunden
+- kein direkter Kindprozess beobachtet (Abfrage alle 0,3 s)
+- **Erfolg meldet Exitcode 1168**, nicht 0
+- ist das Ziel eine Datei, kommt -2144337645
+
+## INF-Dateien
+
+- 27 von 28 Treiberpaketen enthalten INF-Dateien. Ohne INF: `sp154708`
+  Intel Processor Power Management (`.ppkg`).
+- `sp174156` und `sp155280` (Mobilfunk) enthalten je eine INF der Klasse
+  `Firmware` (`FwUpdateDriver.inf`).
+- `sp174823` heißt „Seamless Firmware Update Service“.
+- `Class` kann ein Platzhalter sein (`Class=%ClassName%`), die Schreibweise
+  schwankt (`net`, `Net`), `DriverVer` kann Leerzeichen nach dem Komma haben.
+
+Alle Pakete zusammen: 2,9 GB, davon NVIDIA 1,3 GB und Intel-Grafik 0,7 GB.
+
+## BIOS und Firmware
+
+Geprüft am 31.12.2026 mit `8AC9` (Pro Mini 400 G9) und `8b41`, Windows 11 25H2.
+Die Pakete wurden nur geladen und entpackt, **kein Update wurde ausgeführt**.
+
+- BIOS: Kategorie `BIOS - System Firmware`, dazu
+  `DetailFileInformation/BiosDetail` mit `BiosFamily` (`U23`) und `BiosVersion`
+  (`02.24.01`). Windows zeigt die installierte Version laut Katalog als
+  `U23 Ver. 02.24.01`.
+- `SilentInstall` ist bei beiden Modellen `"HpFirmwareUpdRec.exe" -s -b -r`:
+  still, BitLocker aussetzen, kein Neustart. `-a` würde ein Zurückstufen erlauben.
+  `-p<Datei>` gibt eine mit `HpqPswd` erzeugte Passwortdatei an.
+- Exitcodes laut CVA-Datei: 3010 Erfolg mit Neustart, 282 gleiche Version, 273 älter,
+  128 Passwort, 290 BitLocker, 1602 Abhängigkeit, 259 interner Fehler, 3011 und 3012
+  Rücknahme. Code 0 ist nicht aufgeführt und gilt deshalb als Fehler.
+- `sp175457` verlangt laut CVA mindestens BIOS 02.22.01.
+- SSD-Firmware: HP nennt keinen stillen Aufruf. TPM (`sp174106`) und Docks laufen
+  über `HPUP.exe`.
+- Zu jedem Paket gibt es eine CVA-Datei (gleiche Adresse, Endung `.cva`, nicht
+  signiert). SSD-Pakete nennen dort unter `[Devices]` die genauen Modellnummern
+  (`MZVL4512HBJD-00BH1`) und unter `[General]` den Firmware-Stand. TPM-Pakete nennen
+  keine Geräte.

@@ -1,0 +1,136 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Erfundene Daten im Aufbau eines HP-Katalogs. Pakete, Geräte und Prüfsummen gibt es nicht. -->
+<ImagePal>
+  <Devices>
+    <Device>
+      <DeviceId>ACPI\TEST0001</DeviceId>
+      <HardwareId></HardwareId>
+      <Solutions><UpdateInfo IdRef="sp900003" /></Solutions>
+    </Device>
+    <Device>
+      <DeviceId>ACPI\TEST0002</DeviceId>
+      <HardwareId></HardwareId>
+      <Solutions><UpdateInfo IdRef="sp900007" /></Solutions>
+    </Device>
+    <Device>
+      <DeviceId>ACPI\TEST0003</DeviceId>
+      <HardwareId></HardwareId>
+      <Solutions><UpdateInfo IdRef="sp900007" /></Solutions>
+    </Device>
+    <Device>
+      <DeviceId>PCI\VEN_0000&amp;DEV_0001</DeviceId>
+      <HardwareId></HardwareId>
+      <Solutions><UpdateInfo IdRef="sp900006" /></Solutions>
+    </Device>
+    <Device>
+      <DeviceId>USB\VID_0000&amp;PID_0002</DeviceId>
+      <HardwareId></HardwareId>
+      <Solutions><UpdateInfo IdRef="sp900008" /></Solutions>
+    </Device>
+  </Devices>
+  <Solutions>
+    <UpdateInfo>
+      <Id>sp900001</Id>
+      <Name>Example BIOS and System Firmware (V70)</Name>
+      <Category>BIOS - System Firmware</Category>
+      <Version>01.14.02</Version>
+      <SilentInstall>"HpFirmwareUpdRec.exe"  -s -b -r</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900001.exe</Url>
+      <SHA256>2F7E533C81F832EFBA5E6218C161B96AB15F1E3D3067BAFC83D8A64927C7FE58</SHA256>
+      <Size>1000001</Size>
+      <DetailFileInformation><BiosDetail><BinFile>V70_011402.BIN</BinFile><BiosFamily>V70</BiosFamily><BiosVersion>01.14.02</BiosVersion><BiosDate>01/02/2026</BiosDate></BiosDetail></DetailFileInformation>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900002</Id>
+      <Name>Example Security Software</Name>
+      <Category>Software - Security</Category>
+      <Version>4.4.0.1</Version>
+      <SilentInstall>setup.exe silent</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900002.exe</Url>
+      <SHA256>25E388E3D6089B4E9DC9B69FC1578F5DABC1C372A3CC76B1BE50A325C3D6DB6F</SHA256>
+      <Size>1000002</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900003</Id>
+      <Name>Example Firmware Update Service</Name>
+      <Category>Driver - Enabling</Category>
+      <Version>1.1.0.1</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900003.exe</Url>
+      <SHA256>1264D5709D482D3E8FE8C0432CDF5CB0365573CC77930D6C7459122C7E255232</SHA256>
+      <Size>1000003</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900004</Id>
+      <Name>Example Dock - Firmware Installer</Name>
+      <Category>Dock - Firmware and Driver</Category>
+      <Version>1.6.0.1</Version>
+      <SilentInstall>setup.exe silent</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900004.exe</Url>
+      <SHA256>A4640C99CB585841C7964AC4AC3923D80BC461F3B0633FD0D325816A17D3A18B</SHA256>
+      <Size>1000004</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900005</Id>
+      <Name>Example Trusted Platform Module (TPM) Firmware</Name>
+      <Category>Firmware</Category>
+      <Version>7.2.0.1</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900005.exe</Url>
+      <SHA256>0DF07E487BB11306D9CCB53B093B3502EB163635D6DDEDA6B92E7029DBF392D8</SHA256>
+      <Size>1000005</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900006</Id>
+      <Name>Example WLAN Driver</Name>
+      <Category>Driver - Network</Category>
+      <Version>24.0.0.1</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900006.exe</Url>
+      <SHA256>630069A304EEB1990C73CCBD283A54CE6DDF445B7797D3B10DEB0016DCEE8B61</SHA256>
+      <Size>1000006</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900007</Id>
+      <Name>Example Event Filter Driver</Name>
+      <Category>Driver - Chipset</Category>
+      <Version>2.2.0.10</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900007.exe</Url>
+      <SHA256>3B7317C7E65A65DB507A6689C6B8ED86B3DDE31E8DF56C26F0A0F55AF82DF7F5</SHA256>
+      <Size>1000007</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900008</Id>
+      <Name>Example Card Reader Driver</Name>
+      <Category>Driver - Storage</Category>
+      <Version>1.9.17.2325</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900008.exe</Url>
+      <SHA256>B38B1D19D0A2CBCC9E546070C2C0F8207B4C8BA59716E225E92F0B6C57428FD1</SHA256>
+      <Size>1000008</Size>
+    </UpdateInfo>
+    <UpdateInfo>
+      <Id>sp900009</Id>
+      <Name>Example Card Reader Driver</Name>
+      <Category>Driver - Storage</Category>
+      <Version>1.9.17.2318</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900009.exe</Url>
+      <SHA256>9F738796DE18FAE7D9AAEAAED9D9A9E45731527E121913203A718618110F1809</SHA256>
+      <Size>1000009</Size>
+    </UpdateInfo>
+  </Solutions>
+  <Solutions-Superseded>
+    <UpdateInfo>
+      <Id>sp800001</Id>
+      <Name>Example WLAN Driver</Name>
+      <Category>Driver - Network</Category>
+      <Version>23.0.0.1</Version>
+      <SilentInstall>setup.exe</SilentInstall>
+      <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp800001.exe</Url>
+      <SHA256>BB0D0A2734E2E1999C9EF1AF40F1719A92B686F5A7243F9875DE15B2787D1F20</SHA256>
+      <Size>1000001</Size>
+    </UpdateInfo>
+  </Solutions-Superseded>
+</ImagePal>
