@@ -4,17 +4,15 @@
 
 [Deutsch](README.de.md)
 
-> **Unofficial project.** Not affiliated with, reviewed or supported by HP Inc. HP is a
-> trademark of HP Inc. and is only mentioned to say which devices the tool is made for. Use at
-> your own risk, especially the BIOS update.
+`drivercli` is a command line tool that finds, downloads and installs drivers for HP business
+PCs. You can run it by hand or let a deployment tool such as ACMP run it unattended. It gets
+the drivers from HP's own catalog and installs them with Windows' `pnputil`, so you need
+neither HP Image Assistant (HPIA) nor any HP setup program. There is also a separate command
+that updates the BIOS.
 
-The command is called **`drivercli`**. It needs neither HP Image Assistant (HPIA) nor other HP
-tools to install SoftPaq drivers silently.
-
-Finds, downloads and installs drivers for HP business devices. Runs by hand on the
-command line or unattended through a deployment tool such as ACMP. Drivers are installed
-by `pnputil`, no HP setup is started. BIOS updates are only available through a separate
-command.
+> **Unofficial project.** It is not affiliated with HP Inc., and HP has neither reviewed it nor
+> does it provide support. HP is a trademark of HP Inc. and is mentioned here only to say which
+> devices the tool is made for. Use it at your own risk, especially the BIOS update.
 
 ## By hand
 
@@ -35,8 +33,8 @@ downloaded again when HP changes it or when an affected device or its driver cha
 `install` deletes the downloaded packages when it finishes. Leftovers of an aborted run are
 removed by the next one.
 
-`install` never asks questions and never restarts the computer. Screen and network may drop
-out briefly. After two hours `install` starts no further drivers and ends with code 1.
+`install` asks no questions and does not restart the computer. Screen and network may drop out
+briefly while it runs. After two hours `install` starts no further drivers and ends with code 1.
 
 ## Language
 
@@ -66,15 +64,17 @@ Prepare a driver folder on any Windows PC:
 drivercli fetch --platform 8b41,8c26 --os win11-25H2 --out \\server\drivercli\test
 ```
 
-- Verify with `test` first, then copy to `prod`: package folders first, `manifest.json`
-  **last**. Otherwise clients see drivers that are not there yet.
-- If a package fails, `fetch` ends with code 1 and the previous manifest stays valid.
-- Disk space: about 6 GB per model and Windows version (EliteBook G10).
-- Write access to the share for administrators only, read access for the computer accounts
-  (`Domain Computers`). The tool installs whatever is there as SYSTEM.
-- Model and Windows version must have been prepared, otherwise `install` ends with code 3.
-- **Fresh installation:** Without a network driver the share cannot be reached. The driver has
-  to come from the operating system deployment, or `--source` points to a local folder.
+Test the drivers from `test` before you copy them to `prod`. Copy the package folders first and
+`manifest.json` last, otherwise clients see drivers that are not there yet. If a package fails,
+`fetch` ends with code 1 and the previous manifest stays valid. For the EliteBook G10, one
+Windows version took about 6 GB.
+
+Only administrators should have write access to the share, because the tool installs whatever is
+there as SYSTEM. The computer accounts (`Domain Computers`) need read access. If the model or
+Windows version has not been prepared, `install` ends with code 3.
+
+On a freshly installed PC without a network driver, the share cannot be reached. Either the
+driver comes with your operating system deployment, or you point `--source` to a local folder.
 
 ## BIOS and firmware
 
@@ -89,26 +89,26 @@ drivercli firmware                 show BIOS status, change nothing (code 10: up
 drivercli firmware --flash-bios    update the BIOS without asking
 ```
 
-- Uses the signed HP tool from the BIOS package. There is no automatic restart: code 3010
-  means that the update completes on the next restart. Until then another call writes nothing.
-- The update only starts on mains power and only if the BIOS family matches. It never
-  downgrades.
-- **BitLocker check:** `drivercli firmware` shows the status of the Windows drive. If protection
-  is on, the update only starts if a recovery key is set up. Only its ID is shown. The tool
-  cannot check whether the key is backed up in AD, Entra ID or elsewhere.
-- If the status cannot be read, the update does not start.
-- BitLocker is suspended until the restart. The drive is not protected until then, so restart
-  soon.
-- BIOS password: create a file with HP's `HpqPswd.exe` and pass it with
-  `--password-file <file>`. Grant read access to administrators and SYSTEM only.
-- If writing takes longer than 45 minutes, `drivercli` reports an error but does not stop the HP
-  tool.
-- `--log`, `--json` and `--silent` work as for `install`, but only with `--flash-bios`.
-- `drivercli firmware` only displays TPM, drives and docks and compares them with HP. SSDs are
-  matched by the exact model number listed in the HP package. "Different" means that the
-  versions differ, but which one is newer cannot be determined.
-- This firmware is not installed. HP offers either no silent installation or only one through
-  `HPUP.exe`. Code 10 refers to the BIOS only.
+The update uses the signed HP tool from the BIOS package. `drivercli` does not restart the
+computer. Code 3010 means that the update completes on the next restart, and until then another
+call writes nothing. It only starts on mains power and if the BIOS family matches, and it never
+downgrades. If writing takes longer than 45 minutes, `drivercli` reports an error but leaves the
+HP tool running, because stopping it halfway would be worse.
+
+`drivercli firmware` also shows the BitLocker status of the Windows drive. If protection is on,
+the update only starts when a recovery key has been set up. The output contains the ID of that
+key, never the key itself. Whether it is backed up in AD, Entra ID or elsewhere is something you
+have to check yourself. If the status cannot be read, the update does not start. BitLocker stays
+suspended until the restart, so do not wait too long with it.
+
+If a BIOS password is set, create a file with HP's `HpqPswd.exe` and pass it with
+`--password-file <file>`. Only administrators and SYSTEM should be able to read that file.
+`--log`, `--json` and `--silent` work as for `install`, but only together with `--flash-bios`.
+
+TPM, drives and docks are listed and compared with HP, but not updated. For these, HP offers
+either no silent installation or only one through `HPUP.exe`. SSDs are matched by the exact model
+number from the HP package. "Different" means that the versions differ and the tool cannot tell
+which one is newer. Code 10 refers to the BIOS only.
 
 ## Options of `install`
 
@@ -141,9 +141,11 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-HP Pro Mini 400 G9 (platform ID `8AC9`) with Windows 11 25H2: drivers and BIOS update. Other
-models should work the same way but have not been tested. Not tested yet: BIOS update with
-active BitLocker, running as SYSTEM.
+So far, the tool has only been tested on an HP Pro Mini 400 G9 (platform ID `8AC9`) with
+Windows 11 25H2. Driver installation and the BIOS update from 02.22.01 to 02.24.01 worked there.
+Other models use the same catalog format, but I have not tried them. The BIOS update with
+active BitLocker and running as SYSTEM are untested as well. Reports about other models are
+welcome as an issue.
 
 ## Limits
 
@@ -161,6 +163,11 @@ cargo build --release
 ```
 
 `release.ps1` (PowerShell 7) builds the file for distribution in `dist`, without local paths in the binary.
+
+## History
+
+The tool was developed privately at first and tested on the device above. That is why the history
+on GitHub starts with version 0.4.0.
 
 ## License
 
