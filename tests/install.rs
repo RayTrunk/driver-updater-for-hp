@@ -122,6 +122,7 @@ fn pnputil_codes() {
     assert_eq!(map_pnputil(RunResult::Exited(259)), NotNeeded);
     assert_eq!(map_pnputil(RunResult::Exited(3010)), InstalledRebootRequired);
     assert!(matches!(map_pnputil(RunResult::Exited(5)), Failed(_)));
+    assert!(matches!(map_pnputil(RunResult::Exited(112)), Failed(t) if t.contains("Speicherplatz")));
     assert!(matches!(map_pnputil(RunResult::TimedOut), Failed(_)));
 }
 
@@ -306,7 +307,9 @@ fn zweiter_lauf_laedt_nichts_mehr() {
         if uebersicht {
             assert_eq!(quelle.settled_packages(geraete).len(), 1, "schon von install geprüft");
         } else {
-            quelle.settle(geraete, &[], &[]);
+            let fertig: Vec<_> =
+                select(&s.manifest, geraete, &[]).iter().map(|c| (c.driver.inf.clone(), NotNeeded)).collect();
+            quelle.settle(geraete, &[], &fertig);
         }
         (quelle.cache, s.manifest, geladen)
     };

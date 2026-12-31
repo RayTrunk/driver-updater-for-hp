@@ -1,6 +1,7 @@
 //! Lesende WMI-Abfragen.
 
 use anyhow::Context;
+use std::time::Duration;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoInitializeSecurity,
     CoSetProxyBlanket, EOAC_NONE, RPC_C_AUTHN_LEVEL_PKT_PRIVACY, RPC_C_IMP_LEVEL_IMPERSONATE,
@@ -14,6 +15,19 @@ use windows::Win32::System::Wmi::{
 use windows::core::{BSTR, HSTRING, IUnknown, Interface};
 
 const QUERY_TIMEOUT_MS: i32 = 30_000;
+const TOTAL_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Manche WMI-Aufrufe kennen kein Zeitlimit. Bei einem gestörten Dienst bleibt der Faden
+/// zurück und endet mit dem Programm.
+pub fn limited<T: Send + 'static>(
+    action: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || sender.send(action()).ok());
+    receiver
+        .recv_timeout(TOTAL_TIMEOUT)
+        .unwrap_or_else(|_| fail!("Windows (WMI) antwortet nicht", "Windows (WMI) does not respond"))
+}
 
 fn protect(proxy: &IUnknown) -> windows::core::Result<()> {
     unsafe {

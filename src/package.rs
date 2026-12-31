@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 use thiserror::Error;
+use ureq::ResponseExt;
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Security::Cryptography::{CERT_NAME_ATTR_TYPE, CertGetNameStringW};
@@ -98,6 +99,21 @@ fn get_once(url: &str, file: &Path, size: u64, deadline: Option<Instant>) -> Res
     let target = File::create(file).with_context(|| t!("{} nicht beschreibbar", "{} not writable", file.display()))?;
     copy_hashed(response.body_mut().as_reader(), target)
         .map_err(|e| error!("{url}: Übertragung abgebrochen: {e}", "{url}: transfer aborted: {e}").into())
+}
+
+/// Adresse nach allen Weiterleitungen
+pub fn final_url(url: &str) -> anyhow::Result<String> {
+    let response = AGENT.get(url).call().map_err(|e| anyhow!("{url}: {e}"))?;
+    match response.status().as_u16() {
+        200 => Ok(response.get_uri().to_string()),
+        code => Err(anyhow!("{url}: HTTP {code}")),
+    }
+}
+
+/// Antwortet der Server, auch mit einem Fehlercode? Nutzt denselben Weg wie der Download,
+/// also auch einen Proxy.
+pub fn reachable(url: &str) -> bool {
+    AGENT.head(url).call().is_ok()
 }
 
 /// Lädt mit drei Versuchen und liefert die SHA-256-Summe.

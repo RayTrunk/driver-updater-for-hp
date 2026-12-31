@@ -1,7 +1,7 @@
 use drivercli::catalog::CatalogPackage;
 use drivercli::manifest::{Manifest, build_store, copy_verified, index_package, load, save, store_dir, store_package};
 use drivercli::outcome::AppError;
-use drivercli::system::OsId;
+use drivercli::system::{OsId, require_space};
 use std::fs;
 use std::path::Path;
 
@@ -30,7 +30,7 @@ fn bauen(quelle: &Path) -> Manifest {
 
     let base = store_dir(quelle, "8B41", &os());
     fs::create_dir_all(&base).unwrap();
-    assert!(store_package(roh.path(), &base, "sp1").unwrap());
+    assert!(store_package(roh.path(), &base, "sp1", true).unwrap());
     let (drivers, files) = index_package(&base, "sp1", "Netzwerk", &mut |_| {}).unwrap();
     let mut m = Manifest::new("8b41", &os());
     m.drivers = drivers;
@@ -160,7 +160,7 @@ fn gleichzeitige_laeufe_ergeben_vollstaendige_pakete() {
         let base = tempfile::tempdir().unwrap();
         std::thread::scope(|s| {
             for _ in 0..3 {
-                s.spawn(|| assert!(store_package(roh.path(), base.path(), "sp1").unwrap()));
+                s.spawn(|| assert!(store_package(roh.path(), base.path(), "sp1", true).unwrap()));
             }
         });
         assert_eq!(fs::read_dir(base.path().join("sp1")).unwrap().count(), 151);
@@ -173,7 +173,7 @@ fn paket_ohne_inf() {
     let roh = tempfile::tempdir().unwrap();
     fs::write(roh.path().join("PPM.dll"), "x").unwrap();
     let base = tempfile::tempdir().unwrap();
-    assert!(!store_package(roh.path(), base.path(), "sp2").unwrap());
+    assert!(!store_package(roh.path(), base.path(), "sp2", true).unwrap());
     assert_eq!(fs::read_dir(base.path()).unwrap().count(), 0);
 }
 
@@ -203,4 +203,30 @@ fn echte_inf_dateien() {
     }
     println!("gelesen {gut}, ohne ID {ohne_id}, Fehler {}", fehler.len());
     assert!(gut > 0 && fehler.is_empty(), "{fehler:#?}");
+}
+
+#[test]
+fn verknuepfen_spart_platz_und_kopieren_bleibt_unabhaengig() {
+    for link in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (roh, base) = (dir.path().join("roh"), dir.path().join("base"));
+        fs::create_dir_all(&roh).unwrap();
+        fs::create_dir_all(&base).unwrap();
+        fs::write(roh.join("n.inf"), inf("Net")).unwrap();
+        fs::write(roh.join("n.sys"), "original").unwrap();
+        assert!(store_package(&roh, &base, "sp1", link).unwrap());
+        fs::write(roh.join("n.sys"), "geändert").unwrap();
+        let ziel = fs::read_to_string(base.join(r"sp1\n.sys")).unwrap();
+        assert_eq!(ziel == "geändert", link, "nur Verknüpfungen teilen den Inhalt");
+        fs::remove_dir_all(&roh).unwrap();
+        assert!(base.join(r"sp1\n.sys").is_file(), "überlebt das Aufräumen");
+    }
+}
+
+#[test]
+fn volles_laufwerk_wird_vorher_erkannt() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(require_space(dir.path(), 1).is_ok());
+    let e = require_space(dir.path(), u64::MAX).unwrap_err().to_string();
+    assert!(e.contains("Zu wenig Speicherplatz"), "{e}");
 }

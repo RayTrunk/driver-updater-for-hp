@@ -2,6 +2,7 @@ use drivercli::cache::Cache;
 use drivercli::devices::{Device, InstalledDriver};
 use drivercli::inf::InfInfo;
 use drivercli::manifest::DriverEntry;
+use std::collections::HashSet;
 
 const SHA: &str = "ABC";
 
@@ -35,6 +36,10 @@ fn treiber(klasse: &str, id: &str) -> DriverEntry {
     }
 }
 
+fn fertig() -> HashSet<&'static str> {
+    [r"sp1\a.inf"].into()
+}
+
 fn mit(t: DriverEntry) -> Cache {
     let mut c = Cache::default();
     c.insert(SHA, vec![t]);
@@ -58,7 +63,7 @@ fn erledigte_erweiterung_wird_erst_nach_einer_aenderung_wieder_geprueft() {
     let vorher = [geraet("ID1", Some(2))];
     assert!(c.needs_package(Some(SHA), &vorher, &[]));
     assert!(!c.is_settled(SHA, &vorher, &[]));
-    c.settle(SHA, &vorher, &[]);
+    c.settle(SHA, &vorher, &[], &fertig());
     assert!(c.is_settled(SHA, &vorher, &[]));
     assert!(!c.is_settled(SHA, &[geraet("ID1", Some(1))], &[]));
     assert!(!c.is_settled("NEU", &vorher, &[]));
@@ -76,7 +81,7 @@ fn erledigte_erweiterung_wird_erst_nach_einer_aenderung_wieder_geprueft() {
 fn ausgelassene_klassen_gelten_nicht_als_erledigt() {
     let mut c = mit(treiber("Extension", "ID1"));
     let g = [geraet("ID1", Some(2))];
-    c.settle(SHA, &g, &["net".into()]);
+    c.settle(SHA, &g, &["net".into()], &fertig());
     assert!(!c.needs_package(Some(SHA), &g, &["Net".into()]));
     assert!(c.needs_package(Some(SHA), &g, &[]), "voller Lauf muss prüfen");
 }
@@ -88,7 +93,7 @@ fn speichern_laden_und_beschaedigte_datei() {
     let g = [geraet("ID1", Some(2))];
     let mut c = mit(treiber("Extension", "ID1"));
     c.insert("ALT", vec![]);
-    c.settle(SHA, &g, &[]);
+    c.settle(SHA, &g, &[], &fertig());
     c.retain(&[SHA]);
     c.save(&datei).unwrap();
     let c = Cache::load(&datei);
@@ -96,4 +101,18 @@ fn speichern_laden_und_beschaedigte_datei() {
     assert!(c.drivers("ALT").is_none(), "nicht mehr im Katalog");
     std::fs::write(&datei, "{").unwrap();
     assert!(Cache::load(&datei).needs_package(Some(SHA), &g, &[]), "Neustart mit leerem Cache");
+}
+
+#[test]
+fn nicht_gepruefter_treiber_verhindert_erledigt() {
+    // Ein Gerät erschien erst nach dem letzten Durchgang, seine INF lief nie.
+    let mut b = treiber("Extension", "ID2");
+    b.inf = r"sp1\b.inf".into();
+    let mut c = Cache::default();
+    c.insert(SHA, vec![treiber("Extension", "ID1"), b]);
+    let geraete = [geraet("ID1", Some(2)), geraet("ID2", Some(2))];
+    c.settle(SHA, &geraete, &[], &fertig());
+    assert!(c.needs_package(Some(SHA), &geraete, &[]), "b.inf wurde nie geprüft");
+    c.settle(SHA, &geraete[..1], &[], &fertig());
+    assert!(!c.needs_package(Some(SHA), &geraete[..1], &[]));
 }

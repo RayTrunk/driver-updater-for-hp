@@ -3,7 +3,7 @@ use drivercli::catalog::{
 };
 use drivercli::firmware::{BiosState, bios_state, flash_command, flash_result, prepare_bios};
 use drivercli::outcome::DriverResult::*;
-use drivercli::runner::{RunResult, run_uninterrupted};
+use drivercli::runner::{RunResult, process_exists, run_uninterrupted};
 use std::path::Path;
 use std::time::Duration;
 
@@ -83,6 +83,14 @@ fn echtes_bios_paket_vorbereiten() {
     assert_eq!(args, ["-s", "-b", "-r"]);
     let images = std::fs::read_dir(exe.parent().unwrap()).unwrap().flatten();
     assert_eq!(images.filter(|f| f.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("bin"))).count(), 1);
+}
+
+#[test]
+fn laufenden_prozess_erkennen() {
+    let selbst = std::env::current_exe().unwrap();
+    let name = selbst.file_name().unwrap().to_str().unwrap().to_uppercase();
+    assert!(process_exists(&["gibt-es-nicht.exe", &name]).unwrap());
+    assert!(!process_exists(&["gibt-es-nicht.exe"]).unwrap());
 }
 
 #[test]

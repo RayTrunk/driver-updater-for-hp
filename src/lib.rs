@@ -20,4 +20,5 @@ pub mod report;
 pub mod runner;
 pub mod select;
 pub mod system;
+pub mod update;
 pub mod wmi;

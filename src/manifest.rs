@@ -7,7 +7,7 @@ use crate::inf::{InfInfo, parse_inf};
 use crate::outcome::AppError;
 use crate::package::{EXTRACT_TIMEOUT, download, expired, extract, sha256_file, verify_hp_signature};
 use crate::report::timestamp;
-use crate::system::OsId;
+use crate::system::{OsId, require_space};
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -16,6 +16,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
 const SCHEMA: u32 = 1;
+/// Bleibt für Windows frei.
+const SPACE_RESERVE: u64 = 500_000_000;
 const FILE_NAME: &str = "manifest.json";
 
 /// Alle Pfade sind relativ zum Ordner des Manifests.
@@ -86,7 +88,10 @@ fn walk(dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
 
 /// Übernimmt nur Ordner mit installierbaren INF-Dateien, also kein HP-Setup und keine
 /// Firmware. Liefert `false`, wenn das Paket keine solchen Dateien enthält.
-pub fn store_package(extracted: &Path, base: &Path, id: &str) -> anyhow::Result<bool> {
+///
+/// `link` spart den Platz für eine zweite Kopie. Nur innerhalb des Arbeitsordners erlaubt,
+/// denn verknüpfte Dateien behalten dessen eingeschränkte Zugriffsrechte.
+pub fn store_package(extracted: &Path, base: &Path, id: &str, link: bool) -> anyhow::Result<bool> {
     let files = walk(extracted)?;
     let mut dirs: Vec<&Path> = Vec::new();
     for inf in files.iter().filter(|f| is_inf(f)) {
@@ -104,7 +109,9 @@ pub fn store_package(extracted: &Path, base: &Path, id: &str) -> anyhow::Result<
     for file in files.iter().filter(|f| dirs.iter().any(|d| f.starts_with(d))) {
         let target = part.path().join(file.strip_prefix(extracted)?);
         fs::create_dir_all(target.parent().with_context(|| t!("Ziel ohne Ordner", "target without folder"))?)?;
-        fs::copy(file, &target).with_context(|| t!("{} nicht kopierbar", "{} cannot be copied", target.display()))?;
+        if !link || fs::hard_link(file, &target).is_err() {
+            fs::copy(file, &target).with_context(|| t!("{} nicht kopierbar", "{} cannot be copied", target.display()))?;
+        }
     }
     let target = base.join(id);
     match fs::rename(part.path(), &target) {
@@ -161,12 +168,15 @@ fn add_package(
             fail!("Gesamtzeit überschritten", "total time exceeded");
         }
         log(&t!("Lade {} {} {} ({} MB)", "Loading {} {} {} ({} MB)", p.id, p.name, p.version, p.size.div_ceil(1_000_000)));
+        // Paket und entpackte Dateien. Größter bekannter Fall: Intel-Grafik mit Faktor 3,7.
+        require_space(work, p.size * 4 + SPACE_RESERVE)?;
         let temp = tempfile::Builder::new().prefix("p").tempdir_in(work)?;
         let exe = download(p, temp.path(), deadline)?;
         verify_hp_signature(&exe)?;
         let extracted = temp.path().join("x");
         extract(&exe, &extracted, EXTRACT_TIMEOUT)?;
-        if !store_package(&extracted, base, &p.id)? {
+        fs::remove_file(&exe).ok();
+        if !store_package(&extracted, base, &p.id, base.starts_with(work))? {
             log(&t!("  {} enthält keinen INF-Treiber, ausgelassen", "  {} contains no INF driver, skipped", p.id));
             // Leerer Ordner merkt sich das Ergebnis für den nächsten Lauf.
             fs::create_dir_all(&stored)?;

@@ -2,7 +2,7 @@
 //! Es meldet ohne Schutz denselben Code wie bei einem Fehler.
 
 use crate::system::windows_dir;
-use crate::wmi::{connect, number, property, query, text};
+use crate::wmi::{connect, limited, number, property, query, text};
 use anyhow::Context;
 use std::fmt;
 use windows::Win32::System::Ole::{SafeArrayGetElement, SafeArrayGetLBound, SafeArrayGetUBound};
@@ -111,7 +111,7 @@ fn read() -> anyhow::Result<BitLocker> {
 
 /// Braucht Adminrechte.
 pub fn read_bitlocker() -> anyhow::Result<BitLocker> {
-    read().with_context(|| t!("BitLocker-Zustand nicht lesbar", "BitLocker status not readable"))
+    limited(read).with_context(|| t!("BitLocker-Zustand nicht lesbar", "BitLocker status not readable"))
 }
 
 /// Kennungen auch ohne aktiven Schutz, damit sich der Abfrageweg überall testen lässt.

@@ -39,6 +39,10 @@ fn vendor_name(id: &str) -> &str {
 
 /// Braucht Adminrechte. `None` ohne TPM.
 pub fn read_tpm() -> anyhow::Result<Option<Tpm>> {
+    wmi::limited(query_tpm)
+}
+
+fn query_tpm() -> anyhow::Result<Option<Tpm>> {
     let Some(services) = wmi::connect(r"ROOT\CIMV2\Security\MicrosoftTpm")? else { return Ok(None) };
     let rows = wmi::query(&services, "SELECT * FROM Win32_Tpm")?;
     let Some(tpm) = rows.first() else { return Ok(None) };
@@ -49,6 +53,10 @@ pub fn read_tpm() -> anyhow::Result<Option<Tpm>> {
 }
 
 pub fn read_disks() -> anyhow::Result<Vec<Disk>> {
+    wmi::limited(query_disks)
+}
+
+fn query_disks() -> anyhow::Result<Vec<Disk>> {
     let services = wmi::connect(r"ROOT\CIMV2")?.with_context(|| t!("WMI nicht verfügbar", "WMI not available"))?;
     let rows = wmi::query(&services, "SELECT Model, FirmwareRevision FROM Win32_DiskDrive WHERE InterfaceType <> 'USB'")?;
     // Kartenleser ohne Karte haben keine Angaben.

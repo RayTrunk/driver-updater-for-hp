@@ -2,29 +2,31 @@ use anyhow::anyhow;
 use drivercli::bitlocker::{BitLocker, read_bitlocker, require_recovery_key};
 use drivercli::cache::Cache;
 use drivercli::catalog::{CatalogPackage, bios_package, driver_packages, fetch_catalog, firmware_packages};
-use drivercli::cli::{self, Command, FetchArgs, FirmwareArgs, InstallArgs, ScanArgs};
+use drivercli::cli::{self, Command, FetchArgs, FirmwareArgs, InstallArgs, ScanArgs, UpdateArgs};
 use drivercli::components::{Comparison, fetch_ssd_package, read_disks, read_tpm, tpm_offer};
 use drivercli::devices::{Device, list_devices};
-use drivercli::firmware::{BiosState, bios_state, flash_bios, flash_result, warning};
+use drivercli::firmware::{BiosState, BIOS_TOOLS, PATIENCE, bios_state, flash_result, prepare_flash, warning};
 use drivercli::install::{Host, LocalSource, OnlineSource, TOTAL_LIMIT, WindowsHost, install};
 use drivercli::lang;
 use drivercli::manifest::build_store;
 use drivercli::outcome::{AppError, DriverResult, REBOOT_REQUIRED, UPDATES_AVAILABLE, overall_exit_code};
 use drivercli::report::{Report, version_text, write_scan_json};
-use drivercli::runner::RunResult;
+use drivercli::runner::{RunResult, process_exists, run_uninterrupted};
 use drivercli::select::{Reason, select};
-use drivercli::{complain, say, t};
+use drivercli::{complain, fail, say, t};
 use drivercli::system::{
-    BIOS_PENDING, RunLock, SystemInfo, WorkDir, read_bios_version, read_system, remove_leftovers, require_admin, windows_dir,
+    BIOS_PENDING, BIOS_RUNNING, RunLock, SystemInfo, WorkDir, owned_by_admin, read_bios_version, read_system, remove_leftovers, require_admin, windows_dir,
 };
+use drivercli::update::{current_version, install_version, latest_version, remove_old_exe};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use windows::Win32::System::Console::SetConsoleCtrlHandler;
 
-const RUN_LOCK: &str = r"Global\drivercli";
 const LEFTOVER_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 
 fn main() {
+    remove_old_exe();
     lang::set(lang::choose(std::env::args().skip(1)));
     let code = match cli::parse().command {
         Command::Info => info(),
@@ -33,6 +35,7 @@ fn main() {
         Command::Install(args) => Ok(install_command(&args)),
         Command::Firmware(args) if args.flash_bios => Ok(flash_command(&args)),
         Command::Firmware(_) => firmware(),
+        Command::Update(args) => update(&args),
     };
     std::process::exit(code.unwrap_or_else(|e| {
         complain!("Fehler: {e:#}", "Error: {e:#}");
@@ -42,6 +45,23 @@ fn main() {
 
 fn error_code(e: &anyhow::Error) -> i32 {
     e.downcast_ref::<AppError>().map_or(1, AppError::exit_code)
+}
+
+fn update(args: &UpdateArgs) -> anyhow::Result<i32> {
+    let current = current_version()?;
+    let latest = latest_version().map_err(|e| AppError::Source(format!("GitHub: {e:#}")))?;
+    say!("Installiert: {current}\nBei GitHub:  {latest}", "Installed: {current}\nAt GitHub: {latest}");
+    if latest <= current {
+        say!("drivercli ist aktuell.", "drivercli is up to date.");
+        return Ok(0);
+    }
+    if !args.install {
+        say!("Neue Version verfügbar. Einspielen mit: drivercli update --install", "New version available. Apply it with: drivercli update --install");
+        return Ok(UPDATES_AVAILABLE);
+    }
+    install_version(latest)?;
+    say!("Prüfsumme stimmt, drivercli {latest} ist eingespielt.", "Checksum verified, drivercli {latest} is in place.");
+    Ok(0)
 }
 
 /// Im Windows-Ordner, weil dort nur Administratoren schreiben dürfen.
@@ -228,15 +248,33 @@ fn run_flash(args: &FirmwareArgs, sys: &SystemInfo, rep: &mut Report) -> anyhow:
         rep.line(&t!("Ein BIOS-Update wartet schon auf den Neustart.", "A BIOS update is already waiting for the restart."));
         return Ok(REBOOT_REQUIRED);
     }
+    if BIOS_RUNNING.is_set() {
+        fail!(
+            "Ein früheres BIOS-Update endete ohne bekanntes Ergebnis. Bitte neu starten und den Stand mit „drivercli firmware“ prüfen",
+            "An earlier BIOS update ended without a known result. Please restart and check with \"drivercli firmware\""
+        );
+    }
     let bitlocker = read_bitlocker()?;
     rep.line(&format!("BitLocker: {bitlocker}"));
     require_recovery_key(&bitlocker)?;
     warning().lines().for_each(|l| rep.line(l));
-    let work = WorkDir::create()?;
-    let run = flash_bios(package, args.password_file.as_deref(), work.path(), &mut |t| rep.line(t))?;
+    let mut work = WorkDir::create()?;
+    let (exe, tool_args) =
+        prepare_flash(package, args.password_file.as_deref(), &bitlocker, work.path(), &mut |t| rep.line(t))?;
+    // Ab hier kann das HP-Werkzeug dieses Programm überleben. Der Merker verhindert einen
+    // zweiten Start und eine Aufforderung zum Neustart, solange es schreibt.
+    BIOS_RUNNING.set()?;
+    work.outlive_process();
+    // Strg+C soll nicht mitten im Schreiben den Überblick kosten.
+    unsafe { SetConsoleCtrlHandler(None, true) }.ok();
+    rep.line(&t!("BIOS-Update läuft. Gerät NICHT ausschalten.", "BIOS update in progress. DO NOT switch off the device."));
+    let run = run_uninterrupted(&exe, &tool_args, PATIENCE);
+    if !matches!(run, Ok(RunResult::TimedOut)) && let Err(e) = BIOS_RUNNING.clear() {
+        rep.line(&t!("Hinweis: {e:#}", "Note: {e:#}"));
+    }
+    let run = run?;
     let result = flash_result(run);
-    let written = result == DriverResult::InstalledRebootRequired || run == RunResult::TimedOut;
-    if written && let Err(e) = BIOS_PENDING.set() {
+    if result == DriverResult::InstalledRebootRequired && let Err(e) = BIOS_PENDING.set() {
         rep.line(&t!("Hinweis: Merker für den Neustart nicht gesetzt ({e:#})", "Note: restart marker not set ({e:#})"));
     }
     rep.package(&package.id, &package.name, &package.version, &result);
@@ -326,7 +364,13 @@ fn run_locked(
     require_admin()?;
     let sys = sys.as_ref().map_err(|e| anyhow!("{e:#}"))?;
     sys.require_hp()?;
-    let _lock = RunLock::acquire(RUN_LOCK)?;
+    let _lock = RunLock::acquire()?;
+    if BIOS_RUNNING.is_set() && process_exists(&BIOS_TOOLS)? {
+        fail!(
+            "Ein BIOS-Update läuft noch. Gerät NICHT ausschalten und nicht neu starten",
+            "A BIOS update is still running. DO NOT switch off or restart the device"
+        );
+    }
     rep.line(&format!(
         "drivercli {}: {} ({}), {}",
         env!("CARGO_PKG_VERSION"),
@@ -334,7 +378,7 @@ fn run_locked(
         sys.platform_id,
         sys.os
     ));
-    let leftovers = remove_leftovers(&windows_file("Temp"), LEFTOVER_AGE);
+    let leftovers = remove_leftovers(&windows_file("Temp"), LEFTOVER_AGE, owned_by_admin);
     if leftovers > 0 {
         rep.line(&t!("Aufgeräumt: {leftovers} Arbeitsordner abgebrochener Läufe gelöscht", "Cleaned up: {leftovers} work folders of aborted runs deleted"));
     }

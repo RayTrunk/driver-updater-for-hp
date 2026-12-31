@@ -11,18 +11,22 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree, WAIT_ABANDONED, WAIT_OBJECT_0};
-use windows::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
-use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
-use windows::Win32::Storage::FileSystem::CreateDirectoryW;
+use windows::Win32::Foundation::{HLOCAL, LocalFree};
+use windows::Win32::Security::Authorization::{
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+};
+use windows::Win32::Security::{
+    IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    WinBuiltinAdministratorsSid, WinLocalSystemSid,
+};
+use windows::Win32::Storage::FileSystem::{CreateDirectoryW, GetDiskFreeSpaceExW};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_OPTION_VOLATILE, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW,
-    RegGetValueW, RegOpenKeyExW,
+    RegDeleteKeyW,     RegGetValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
-use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::Shell::IsUserAnAdmin;
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::HSTRING;
 
 /// Windows-Version, z. B. `win11-24H2`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,7 +110,16 @@ pub struct UntilReboot {
 pub const BIOS_PENDING: UntilReboot =
     UntilReboot { root: HKEY_LOCAL_MACHINE, key: r"SOFTWARE\drivercli-bios-pending" };
 
+/// Das HP-Werkzeug wurde gestartet, sein Ergebnis steht noch aus.
+pub const BIOS_RUNNING: UntilReboot =
+    UntilReboot { root: HKEY_LOCAL_MACHINE, key: r"SOFTWARE\drivercli-bios-running" };
+
 impl UntilReboot {
+    pub fn clear(&self) -> anyhow::Result<()> {
+        unsafe { RegDeleteKeyW(self.root, &HSTRING::from(self.key)) }.ok()?;
+        Ok(())
+    }
+
     pub fn set(&self) -> anyhow::Result<()> {
         let mut handle = HKEY::default();
         unsafe {
@@ -165,31 +178,30 @@ pub fn require_admin() -> Result<(), AppError> {
     if unsafe { IsUserAnAdmin() }.as_bool() { Ok(()) } else { Err(AppError::NotAdmin) }
 }
 
-/// Hält einen benannten Mutex, bis der Wert verworfen wird.
+/// Hält eine Sperrdatei, bis der Wert verworfen wird. Kein benannter Mutex, denn den
+/// könnte jeder Benutzer anlegen und damit alle Läufe blockieren.
 #[derive(Debug)]
-pub struct RunLock(HANDLE);
+pub struct RunLock(#[allow(dead_code)] File);
 
 impl RunLock {
-    pub fn acquire(name: &str) -> Result<RunLock, AppError> {
-        let n = HSTRING::from(name);
-        // Kein Zugriff auf einen vorhandenen Mutex heißt: Ein anderes Konto hält ihn.
-        let handle = unsafe { CreateMutexW(None, false, PCWSTR(n.as_ptr())) }
-            .map_err(|_| AppError::AlreadyRunning)?;
-        let wait = unsafe { WaitForSingleObject(handle, 0) };
-        if wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED {
-            Ok(RunLock(handle))
-        } else {
-            unsafe { CloseHandle(handle) }.ok();
-            Err(AppError::AlreadyRunning)
+    /// Braucht Adminrechte.
+    pub fn acquire() -> anyhow::Result<RunLock> {
+        let dir = windows_dir()?.join(r"drivercli\lock");
+        if !dir.is_dir() {
+            fs::create_dir_all(windows_dir()?.join("drivercli"))?;
+            create_admin_dir(&dir).or_else(|e| if dir.is_dir() { Ok(()) } else { Err(e) })?;
         }
+        RunLock::at(&dir.join("run.lock"))
     }
-}
 
-impl Drop for RunLock {
-    fn drop(&mut self) {
-        unsafe {
-            ReleaseMutex(self.0).ok();
-            CloseHandle(self.0).ok();
+    pub fn at(file: &Path) -> anyhow::Result<RunLock> {
+        const SHARING_VIOLATION: i32 = 32;
+        match OpenOptions::new().write(true).create(true).truncate(false).share_mode(0).open(file) {
+            Ok(file) => Ok(RunLock(file)),
+            Err(e) if e.raw_os_error() == Some(SHARING_VIOLATION) => Err(AppError::AlreadyRunning.into()),
+            Err(e) => {
+                Err(e).with_context(|| t!("{} nicht beschreibbar", "{} not writable", file.display()))
+            }
         }
     }
 }
@@ -237,12 +249,12 @@ fn remove_dir_patiently(dir: &Path) -> std::io::Result<()> {
 
 /// Löscht Arbeitsordner abgebrochener Läufe und liefert ihre Anzahl. Ordner ohne
 /// Sperrdatei müssen älter als `min_age` sein, sie könnten gerade erst entstehen.
-pub fn remove_leftovers(dir: &Path, min_age: Duration) -> usize {
+pub fn remove_leftovers(dir: &Path, min_age: Duration, trusted: impl Fn(&Path) -> bool) -> usize {
     let mut removed = 0;
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let ours = entry.file_name().to_string_lossy().starts_with(WORK_PREFIX);
         // Verknüpfungen sind hier keine Ordner und bleiben unberührt.
-        if !ours || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+        if !ours || !entry.file_type().is_ok_and(|t| t.is_dir()) || !trusted(&entry.path()) {
             continue;
         }
         let unused = match open_exclusive(&entry.path().join(WORK_LOCK), false) {
@@ -258,6 +270,70 @@ pub fn remove_leftovers(dir: &Path, min_age: Duration) -> usize {
         }
     }
     removed
+}
+
+/// Freier Platz in Bytes für das ausführende Konto
+pub fn free_space(dir: &Path) -> anyhow::Result<u64> {
+    let mut free = 0;
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(dir.as_os_str()), Some(&mut free), None, None) }?;
+    Ok(free)
+}
+
+/// Bricht mit einer verständlichen Meldung ab, bevor ein Programm am vollen Laufwerk scheitert.
+pub fn require_space(dir: &Path, needed: u64) -> anyhow::Result<()> {
+    let free = free_space(dir)?;
+    if free < needed {
+        let gb = |bytes: u64| bytes as f64 / 1e9;
+        fail!(
+            "Zu wenig Speicherplatz auf dem Laufwerk von {}: {:.1} GB frei, etwa {:.1} GB nötig",
+            "Not enough disk space on the drive of {}: {:.1} GB free, about {:.1} GB needed",
+            dir.display(),
+            gb(free),
+            gb(needed)
+        );
+    }
+    Ok(())
+}
+
+/// Legt einen Ordner an, den nur Administratoren und SYSTEM lesen und ändern können.
+/// Scheitert, falls er schon existiert.
+fn create_admin_dir(path: &Path) -> anyhow::Result<()> {
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let sddl = HSTRING::from("O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, 1, &mut descriptor, None)?;
+        let attributes = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: descriptor.0,
+            bInheritHandle: false.into(),
+        };
+        let created = CreateDirectoryW(&HSTRING::from(path.as_os_str()), Some(&attributes));
+        LocalFree(Some(HLOCAL(descriptor.0)));
+        created.with_context(|| t!("{} nicht anlegbar", "{} cannot be created", path.display()))
+    }
+}
+
+/// Gehört der Ordner Administratoren oder SYSTEM? In `C:\Windows\Temp` darf jeder Ordner
+/// anlegen, fremde fasst das Tool nicht an.
+pub fn owned_by_admin(path: &Path) -> bool {
+    let mut owner = PSID::default();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    unsafe {
+        let status = GetNamedSecurityInfoW(
+            &HSTRING::from(path.as_os_str()),
+            SE_FILE_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&mut owner),
+            None,
+            None,
+            None,
+            &mut descriptor,
+        );
+        let trusted = status.is_ok()
+            && [WinBuiltinAdministratorsSid, WinLocalSystemSid].iter().any(|k| IsWellKnownSid(owner, *k).as_bool());
+        LocalFree(Some(HLOCAL(descriptor.0)));
+        trusted
+    }
 }
 
 /// Arbeitsordner, der am Ende gelöscht wird. Mit Adminrechten können ihn nur
@@ -283,21 +359,15 @@ impl WorkDir {
         }
         let random = RandomState::new().hash_one(std::process::id()) as u32;
         let path = windows_dir()?.join("Temp").join(format!("drivercli-{random:08x}"));
-        let mut descriptor = PSECURITY_DESCRIPTOR::default();
-        let sddl = HSTRING::from("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
-        unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, 1, &mut descriptor, None)?;
-            let attributes = SECURITY_ATTRIBUTES {
-                nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-                lpSecurityDescriptor: descriptor.0,
-                bInheritHandle: false.into(),
-            };
-            // Scheitert, falls der Ordner schon existiert.
-            let created = CreateDirectoryW(&HSTRING::from(path.as_os_str()), Some(&attributes));
-            LocalFree(Some(HLOCAL(descriptor.0)));
-            created.with_context(|| t!("{} nicht anlegbar", "{} cannot be created", path.display()))?;
-        }
+        create_admin_dir(&path)?;
         Ok(path)
+    }
+
+    /// Vor dem BIOS-Update: Stirbt dieses Programm, darf ein späterer Lauf den Ordner nicht
+    /// sofort löschen, weil das HP-Werkzeug weiterläuft. Ohne Sperrdatei gilt das Mindestalter.
+    pub fn outlive_process(&mut self) {
+        self.lock = None;
+        fs::remove_file(self.path.join(WORK_LOCK)).ok();
     }
 
     pub fn path(&self) -> &Path {
@@ -311,8 +381,7 @@ impl WorkDir {
 
     /// Lässt den Ordner stehen, weil ihn noch ein Programm braucht.
     pub fn keep(mut self) {
-        self.lock = None;
-        fs::remove_file(self.path.join(WORK_LOCK)).ok();
+        self.outlive_process();
         std::mem::forget(self);
     }
 }

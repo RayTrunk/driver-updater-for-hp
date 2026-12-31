@@ -1,11 +1,10 @@
 use drivercli::outcome::{AppError, DriverResult::*, overall_exit_code};
-use drivercli::system::{OsId, RunLock, SystemInfo, UntilReboot, WorkDir, read_system, remove_leftovers};
+use drivercli::system::{OsId, RunLock, SystemInfo, UntilReboot, WorkDir, owned_by_admin, read_system, remove_leftovers};
 use std::fs;
 use std::os::windows::fs::OpenOptionsExt;
 use std::process::Command;
 use std::time::Duration;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RegDeleteKeyW};
-use windows::core::HSTRING;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 fn system(manufacturer: &str) -> SystemInfo {
     SystemInfo {
@@ -52,15 +51,13 @@ fn nur_hp() {
 
 #[test]
 fn sperre_verhindert_zweiten_lauf() {
-    let name = format!("Local\\drivercli-test-{}", std::process::id());
-    let erste = RunLock::acquire(&name).unwrap();
-    let n = name.clone();
-    let code = std::thread::spawn(move || RunLock::acquire(&n).map(|_| ()).unwrap_err().exit_code())
-        .join()
-        .unwrap();
-    assert_eq!(code, 5);
+    let dir = tempfile::tempdir().unwrap();
+    let datei = dir.path().join("run.lock");
+    let erste = RunLock::at(&datei).unwrap();
+    let e = RunLock::at(&datei).unwrap_err();
+    assert_eq!(e.downcast_ref::<AppError>().unwrap().exit_code(), 5);
     drop(erste);
-    assert!(RunLock::acquire(&name).is_ok());
+    assert!(RunLock::at(&datei).is_ok());
 }
 
 #[test]
@@ -124,14 +121,25 @@ fn reste_abgebrochener_laeufe() {
     let benutzt = ordner("drivercli-2", true);
     let alt = ordner("drivercli-3", false); // von Version 0.1
     let fremd = ordner("anderes", true);
+    assert_eq!(remove_leftovers(temp.path(), Duration::ZERO, |_| false), 0, "fremder Besitzer");
     let datei = fs::OpenOptions::new().write(true).share_mode(0).open(benutzt.join(".lock")).unwrap();
-    assert_eq!(remove_leftovers(temp.path(), Duration::from_secs(3600)), 1);
+    assert_eq!(remove_leftovers(temp.path(), Duration::from_secs(3600), |_| true), 1);
     assert!(!verwaist.exists() && benutzt.exists() && alt.exists() && fremd.exists());
-    assert_eq!(remove_leftovers(temp.path(), Duration::ZERO), 1);
+    assert_eq!(remove_leftovers(temp.path(), Duration::ZERO, |_| true), 1);
     assert!(!alt.exists() && benutzt.join(r"hp\gross.bin").exists() && fremd.exists());
     drop(datei);
-    assert_eq!(remove_leftovers(temp.path(), Duration::ZERO), 1);
+    assert_eq!(remove_leftovers(temp.path(), Duration::ZERO, |_| true), 1);
     assert!(!benutzt.exists());
+}
+
+/// Legt C:\Windows\drivercli\lock an.
+#[test]
+#[ignore = "braucht Adminrechte"]
+fn echte_sperre() {
+    let erste = RunLock::acquire().unwrap();
+    assert!(RunLock::acquire().is_err());
+    drop(erste);
+    RunLock::acquire().unwrap();
 }
 
 #[test]
@@ -142,7 +150,7 @@ fn merker_bis_zum_neustart() {
     merker.set().unwrap();
     merker.set().unwrap();
     assert!(merker.is_set());
-    unsafe { RegDeleteKeyW(merker.root, &HSTRING::from(merker.key)) }.ok().unwrap();
+    merker.clear().unwrap();
     assert!(!merker.is_set());
 }
 
@@ -152,6 +160,9 @@ fn arbeitsordner_wird_geloescht_oder_behalten() {
     let p = w.path().to_path_buf();
     fs::write(p.join("a.txt"), "x").unwrap();
     assert!(fs::OpenOptions::new().write(true).open(p.join(".lock")).is_err(), "gesperrt");
+    if drivercli::system::require_admin().is_ok() {
+        assert!(owned_by_admin(&p), "eigene Ordner müssen erkannt werden");
+    }
     w.remove().unwrap();
     assert!(!p.exists());
     let w = WorkDir::create().unwrap();

@@ -5,13 +5,12 @@ use crate::catalog::{CatalogPackage, driver_packages, fetch_catalog};
 use crate::devices::{Device, list_devices};
 use crate::manifest::{Store, build_store, copy_verified, load, store_dir};
 use crate::outcome::{AppError, DriverResult};
-use crate::package::expired;
+use crate::package::{expired, reachable};
 use crate::report::Report;
 use crate::runner::{RunResult, run};
 use crate::select::select;
 use crate::system::{SystemInfo, system_dir};
 use std::collections::HashSet;
-use std::net::TcpStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 use windows::Win32::Devices::DeviceAndDriverInstallation::CMP_WaitNoPendingInstallEvents;
@@ -57,6 +56,9 @@ pub fn map_pnputil(r: RunResult) -> DriverResult {
         RunResult::Exited(0) => DriverResult::Installed,
         RunResult::Exited(259) => DriverResult::NotNeeded,
         RunResult::Exited(3010) => DriverResult::InstalledRebootRequired,
+        RunResult::Exited(112) => {
+            DriverResult::Failed(t!("zu wenig Speicherplatz auf dem Laufwerk (Code 112)", "not enough disk space (code 112)"))
+        }
         RunResult::Exited(code) => DriverResult::Failed(t!("pnputil meldet Code {code}", "pnputil reports code {code}")),
         RunResult::TimedOut => {
             DriverResult::Failed(t!("Zeitlimit von {} s überschritten", "time limit of {} s exceeded", PNPUTIL_TIMEOUT.as_secs()))
@@ -161,7 +163,7 @@ impl<'a> OnlineSource<'a> {
         let base = store_dir(&self.work.join("hp"), &self.sys.platform_id, &self.sys.os);
         if !first && needed.iter().any(|p| !base.join(&p.id).exists()) {
             log(&t!("Prüfe Netzwerkverbindung", "Checking network connection"));
-            wait_until(NETWORK_WAIT, || TcpStream::connect(("ftp.hp.com", 443)).is_ok());
+            wait_until(NETWORK_WAIT, || reachable("https://ftp.hp.com/"));
         }
         self.load_packages(&needed, log)
     }
@@ -195,16 +197,22 @@ impl<'a> OnlineSource<'a> {
         self.matching(devices).into_iter().filter(settled).map(|p| p.id).collect()
     }
 
-    /// Nach der Installation: Pakete ohne Fehler gelten für den jetzigen Stand als erledigt.
+    /// Nach der Installation: Pakete ohne Fehler, deren passende INF alle geprüft wurden,
+    /// gelten für den jetzigen Stand als erledigt.
     pub fn settle(&mut self, devices: &[Device], skip: &[String], results: &[(String, DriverResult)]) {
         let failed: HashSet<&str> = results
             .iter()
             .filter(|(_, r)| matches!(r, DriverResult::Failed(_)))
             .filter_map(|(name, _)| name.split('\\').next())
             .collect();
+        let done: HashSet<&str> = results
+            .iter()
+            .filter(|(_, r)| !matches!(r, DriverResult::Failed(_)))
+            .map(|(inf, _)| inf.as_str())
+            .collect();
         for p in self.matching(devices).iter().filter(|p| !failed.contains(p.id.as_str())) {
             if let Some(sha) = &p.sha256 {
-                self.cache.settle(sha, devices, skip);
+                self.cache.settle(sha, devices, skip, &done);
             }
         }
     }

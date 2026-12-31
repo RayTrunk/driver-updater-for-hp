@@ -8,7 +8,7 @@ use crate::package::sha256_text;
 use crate::select::select_drivers;
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -93,9 +93,12 @@ impl Cache {
         })
     }
 
-    /// Alle passenden Treiber des Pakets sind für den jetzigen Gerätestand geprüft.
-    pub fn settle(&mut self, sha: &str, devices: &[Device], skip: &[String]) {
-        if let Some(drivers) = self.packages.get(sha) {
+    /// Merkt das Paket als erledigt, aber nur, wenn jede jetzt passende INF in `done`
+    /// steht. Ein Gerät kann erst nach dem letzten Durchgang erschienen sein.
+    pub fn settle(&mut self, sha: &str, devices: &[Device], skip: &[String], done: &HashSet<&str>) {
+        if let Some(drivers) = self.packages.get(sha)
+            && select_drivers(drivers, devices, skip).iter().all(|c| done.contains(c.driver.inf.as_str()))
+        {
             self.settled.insert(settled_key(sha, skip), fingerprint(drivers, devices));
         }
     }

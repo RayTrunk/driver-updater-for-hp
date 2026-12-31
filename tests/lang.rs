@@ -20,7 +20,7 @@ fn sprache_waehlen() {
     assert_eq!(wahl(&["scan", "--lang", "fr"]), wahl(&["scan"]), "ungültig: wie ohne Angabe");
 }
 
-const BEFEHLE: [&[&str]; 6] = [&[], &["info"], &["scan"], &["install"], &["fetch"], &["firmware"]];
+const BEFEHLE: [&[&str]; 7] = [&[], &["info"], &["scan"], &["install"], &["fetch"], &["firmware"], &["update"]];
 
 #[test]
 fn hilfe_ist_vollstaendig_uebersetzt() {

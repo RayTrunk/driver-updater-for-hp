@@ -1,16 +1,19 @@
 //! BIOS-Update mit dem Werkzeug aus dem HP-Paket. Getrennt von der Treiberinstallation.
 
+use crate::bitlocker::BitLocker;
 use crate::catalog::{BiosDetail, CatalogPackage};
 use crate::outcome::DriverResult;
 use crate::package::{EXTRACT_TIMEOUT, download, extract, verify_hp_signature};
-use crate::runner::{RunResult, run_uninterrupted};
+use crate::runner::RunResult;
+use crate::system::require_space;
 use anyhow::Context;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 
-const PATIENCE: Duration = Duration::from_secs(45 * 60);
+pub const BIOS_TOOLS: [&str; 2] = ["HpFirmwareUpdRec.exe", "HpFirmwareUpdRec64.exe"];
+pub const PATIENCE: Duration = Duration::from_secs(45 * 60);
 
 const WARNING_DE: &str = "\
 ************************************************************************
@@ -74,7 +77,7 @@ pub fn flash_command(silent_install: &str) -> anyhow::Result<(String, Vec<String
     let mut words = silent_install.split_whitespace().map(|w| w.trim_matches('"').to_string());
     let exe = words.next().unwrap_or_default();
     let args: Vec<String> = words.collect();
-    let known = ["HpFirmwareUpdRec.exe", "HpFirmwareUpdRec64.exe"].iter().any(|n| n.eq_ignore_ascii_case(&exe));
+    let known = BIOS_TOOLS.iter().any(|n| n.eq_ignore_ascii_case(&exe));
     let has = |a: &str| args.iter().any(|x| x == a);
     if !known || !has("-s") || !has("-r") || args.iter().any(|a| !["-s", "-b", "-r"].contains(&a.as_str())) {
         fail!("HP nennt für dieses Modell keinen unterstützten stillen Aufruf („{silent_install}“)", "HP lists no supported silent call for this model (\"{silent_install}\")");
@@ -117,6 +120,7 @@ fn require_mains() -> anyhow::Result<()> {
 /// Lädt und prüft das Paket. Liefert Programm und Argumente, startet aber nichts.
 pub fn prepare_bios(package: &CatalogPackage, work: &Path) -> anyhow::Result<(PathBuf, Vec<OsString>)> {
     let (exe, args) = flash_command(&package.silent_install)?;
+    require_space(work, package.size * 4 + 500_000_000)?;
     let softpaq = download(package, work, None)?;
     verify_hp_signature(&softpaq)?;
     let dir = work.join("bios");
@@ -126,14 +130,15 @@ pub fn prepare_bios(package: &CatalogPackage, work: &Path) -> anyhow::Result<(Pa
     Ok((exe, args.into_iter().map(Into::into).collect()))
 }
 
-/// Lädt, prüft und startet das Update. Den Neustart muss der Aufrufer veranlassen.
-pub fn flash_bios(
+/// Alle Prüfungen vor dem Schreiben. Liefert Programm und Argumente, startet aber nichts.
+pub fn prepare_flash(
     package: &CatalogPackage,
     password_file: Option<&Path>,
+    bitlocker: &BitLocker,
     work: &Path,
     log: &mut dyn FnMut(&str),
-) -> anyhow::Result<RunResult> {
-    let mut password_arg = None;
+) -> anyhow::Result<(PathBuf, Vec<OsString>)> {
+    let mut extra: Vec<OsString> = Vec::new();
     if let Some(file) = password_file {
         let file = std::path::absolute(file)?;
         if !file.is_file() {
@@ -141,14 +146,17 @@ pub fn flash_bios(
         }
         let mut arg = OsString::from("-p");
         arg.push(file);
-        password_arg = Some(arg);
+        extra.push(arg);
     }
     require_mains()?;
     log(&t!("Lade {} {} {}", "Loading {} {} {}", package.id, package.name, package.version));
     let (exe, mut args) = prepare_bios(package, work)?;
-    args.extend(password_arg);
+    // Nennt HP den Schalter zum Aussetzen von BitLocker nicht, ergänzen wir ihn.
+    if matches!(bitlocker, BitLocker::On { .. }) && !args.iter().any(|a| a == "-b") {
+        args.push("-b".into());
+    }
+    args.extend(extra);
     // Der Download kann dauern, inzwischen könnte das Netzteil fehlen.
     require_mains()?;
-    log(&t!("BIOS-Update läuft. Gerät NICHT ausschalten.", "BIOS update in progress. DO NOT switch off the device."));
-    run_uninterrupted(&exe, &args, PATIENCE)
+    Ok((exe, args))
 }

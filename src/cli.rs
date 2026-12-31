@@ -15,6 +15,8 @@ const ENGLISH: &[(&str, &str, &str)] = &[
     ("install", "", "Install matching drivers (requires administrator rights, never asks)"),
     ("fetch", "", "Prepare a driver folder for --source"),
     ("firmware", "", "Show BIOS and firmware status. CAUTION: --flash-bios writes the BIOS"),
+    ("update", "", "Check for a new version of drivercli, use --install to apply it"),
+    ("update", "install", "Download the new version from GitHub, verify it and replace this EXE"),
     ("help", "", "Show help for the program or a command"),
     ("", "lang", "Output language: de or en. Default: same as Windows"),
     ("", "help", "Show help"),
@@ -124,6 +126,15 @@ pub enum Command {
     Fetch(FetchArgs),
     /// BIOS- und Firmware-Stand anzeigen. ACHTUNG: --flash-bios schreibt das BIOS
     Firmware(FirmwareArgs),
+    /// Nach einer neuen Version von drivercli suchen, mit --install einspielen
+    Update(UpdateArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct UpdateArgs {
+    /// Neue Version von GitHub laden, prüfen und diese EXE ersetzen
+    #[arg(long)]
+    pub install: bool,
 }
 
 #[derive(Debug, Args)]

@@ -35,6 +35,10 @@ wird, sobald HP ein Paket ändert oder sich ein betroffenes Gerät oder dessen T
 ändert. `install --recheck` prüft alles neu. Treiber, über die Windows bei `install` schon
 entschieden hat, zeigt `scan` nicht mehr an.
 
+Für den ersten Lauf sollten auf dem Systemlaufwerk etwa 8 GB frei sein. Reicht der Platz für ein
+Paket nicht, lässt `drivercli` es mit einer klaren Meldung aus, endet mit Code 1 und versucht es
+beim nächsten Lauf erneut.
+
 Am Ende löscht `install` die geladenen Pakete. Reste eines abgebrochenen Laufs
 entfernt der nächste.
 
@@ -48,6 +52,27 @@ Die Ausgabe ist auf deutschem Windows deutsch, sonst englisch. `--lang de` oder 
 legt sie fest. Für ACMP ist das zu empfehlen, weil Windows für SYSTEM eine andere Sprache
 melden kann als für den angemeldeten Benutzer. Befehle, Exitcodes und die Feldnamen im JSON
 sind davon unabhängig. Fehler bei falschem Aufruf (Code 2) sind teilweise englisch.
+
+## drivercli aktualisieren und die Datei prüfen
+
+```text
+drivercli update              bei GitHub nachsehen, nichts ändern (Code 10: neue Version)
+drivercli update --install    herunterladen, prüfen und diese EXE ersetzen
+```
+
+Von allein aktualisiert sich `drivercli` nie. Die neue Datei wird nur eingespielt, wenn ihre
+SHA-256-Prüfsumme zu der aus dem Release passt und sie sich mit der erwarteten Version meldet.
+Sonst bleibt die alte Datei. Die Vorgängerversion liegt bis zum nächsten Start als
+`drivercli.exe.old` daneben.
+
+Jedes Release enthält `drivercli.exe.sha256`. Von Hand vergleichst du die Datei so:
+
+```powershell
+Get-FileHash .\drivercli.exe
+```
+
+Die Prüfsumme erkennt beschädigte oder veränderte Downloads. Übernimmt jemand das GitHub-Konto,
+hilft sie nicht, denn dann ließen sich beide Dateien austauschen.
 
 ## Über ACMP
 
@@ -100,7 +125,8 @@ Das Update übernimmt das signierte HP-Werkzeug aus dem BIOS-Paket. Neu starten 
 Code 3010 heißt, dass das Update beim nächsten Neustart fertig wird. Bis dahin schreibt ein
 weiterer Aufruf nichts. Es beginnt nur am Netzteil und bei passender BIOS-Familie, zurückgestuft
 wird nie. Dauert das Schreiben länger als 45 Minuten, meldet `drivercli` einen Fehler, lässt das
-HP-Werkzeug aber weiterlaufen, weil ein Abbruch mittendrin schlimmer wäre.
+HP-Werkzeug aber weiterlaufen, weil ein Abbruch mittendrin schlimmer wäre. Solange es läuft,
+starten weder `install` noch ein weiteres BIOS-Update (Code 1), damit nichts zum Neustart auffordert.
 
 Außerdem zeigt `drivercli firmware` den BitLocker-Zustand des Windows-Laufwerks. Ist der Schutz
 aktiv, startet das Update nur mit eingerichtetem Wiederherstellungsschlüssel. Ausgegeben wird
@@ -136,7 +162,7 @@ Ein Proxy lässt sich über die Umgebungsvariable `HTTPS_PROXY` angeben.
 |---|---|
 | 0 | fertig oder alles aktuell |
 | 3010 | fertig, Neustart nötig |
-| 10 | nur `scan` und `firmware`: Updates verfügbar, nichts geändert |
+| 10 | nur `scan`, `firmware` und `update`: Updates verfügbar, nichts geändert |
 | 1 | mindestens ein Treiber oder das BIOS-Update fehlgeschlagen, Details im Log |
 | 2 | falscher Aufruf |
 | 3 | kein HP-Gerät, oder Modell bzw. Windows-Version nicht verfügbar |
@@ -148,8 +174,9 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 
 ## Getestet mit
 
-Bisher lief das Tool nur auf einem HP Pro Mini 400 G9 (Platform-ID `8AC9`) unter Windows 11 25H2.
-Dort haben die Treiberinstallation und das BIOS-Update von 02.22.01 auf 02.24.01 funktioniert.
+Bisher lief das Tool nur auf zwei HP Pro Mini 400 G9 (Platform-ID `8AC9`) unter Windows 11 25H2.
+Die Treiberinstallation hat auf beiden funktioniert, das BIOS-Update von 02.22.01 auf 02.24.01 auf
+einem davon. Der BIOS-Teil wurde danach geändert und lief seitdem nicht erneut auf Hardware.
 Andere Modelle nutzen dasselbe Katalogformat, ausprobiert habe ich sie aber nicht. Auch das
 BIOS-Update mit aktivem BitLocker und der Lauf als SYSTEM sind noch ungetestet. Rückmeldungen zu
 anderen Modellen sind als Issue willkommen.

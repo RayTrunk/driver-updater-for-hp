@@ -34,6 +34,9 @@ downloaded again when HP changes it or when an affected device or its driver cha
 `install --recheck` checks everything again. Drivers that Windows already decided on during
 `install` are no longer listed by `scan`.
 
+Keep about 8 GB free on the system drive for the first run. If there is not enough space for a
+package, `drivercli` skips it with a clear message, ends with code 1 and tries again next time.
+
 `install` deletes the downloaded packages when it finishes. Leftovers of an aborted run are
 removed by the next one.
 
@@ -47,6 +50,26 @@ Output is German on a German Windows and English everywhere else. `--lang de` or
 report a different language for SYSTEM than for the signed-in user. Commands, exit codes and
 JSON field names do not depend on the language. Errors about wrong arguments (code 2) are
 partly in English.
+
+## Updating drivercli and verifying the file
+
+```text
+drivercli update              check GitHub for a new version, change nothing (code 10: available)
+drivercli update --install    download it, verify it and replace this EXE
+```
+
+`drivercli` never updates itself on its own. The new file is only put in place if its SHA-256
+checksum matches the one from the release and it reports the expected version. Otherwise the old
+file stays. The previous version remains next to it as `drivercli.exe.old` until the next start.
+
+Every release contains `drivercli.exe.sha256`. To check a download by hand, compare it with:
+
+```powershell
+Get-FileHash .\drivercli.exe
+```
+
+The checksum detects damaged or modified downloads. It cannot protect you if somebody takes over
+the GitHub account, because they could replace both files.
 
 ## Deployment
 
@@ -97,7 +120,8 @@ The update uses the signed HP tool from the BIOS package. `drivercli` does not r
 computer. Code 3010 means that the update completes on the next restart, and until then another
 call writes nothing. It only starts on mains power and if the BIOS family matches, and it never
 downgrades. If writing takes longer than 45 minutes, `drivercli` reports an error but leaves the
-HP tool running, because stopping it halfway would be worse.
+HP tool running, because stopping it halfway would be worse. As long as it runs, `install` and
+another BIOS update refuse to start with code 1, so that nothing asks for a restart.
 
 `drivercli firmware` also shows the BitLocker status of the Windows drive. If protection is on,
 the update only starts when a recovery key has been set up. The output contains the ID of that
@@ -133,7 +157,7 @@ A proxy can be set through the environment variable `HTTPS_PROXY`.
 |---|---|
 | 0 | done or everything up to date |
 | 3010 | done, restart required |
-| 10 | only `scan` and `firmware`: updates available, nothing changed |
+| 10 | only `scan`, `firmware` and `update`: updates available, nothing changed |
 | 1 | at least one driver or the BIOS update failed, details in the log |
 | 2 | wrong arguments |
 | 3 | not an HP device, or model or Windows version not available |
@@ -145,8 +169,9 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-So far, the tool has only been tested on an HP Pro Mini 400 G9 (platform ID `8AC9`) with
-Windows 11 25H2. Driver installation and the BIOS update from 02.22.01 to 02.24.01 worked there.
+So far, the tool has only been tested on two HP Pro Mini 400 G9 (platform ID `8AC9`) with
+Windows 11 25H2. Driver installation worked on both, the BIOS update from 02.22.01 to 02.24.01 on
+one of them. The BIOS part has been changed since then and has not been run on hardware again.
 Other models use the same catalog format, but I have not tried them. The BIOS update with
 active BitLocker and running as SYSTEM are untested as well. Reports about other models are
 welcome as an issue.

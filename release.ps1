@@ -21,4 +21,7 @@ $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path 
 if ($text.Contains($env:USERPROFILE)) { throw 'The binary still contains the user profile path' }
 New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item $exe, LICENSE, README.md, README.de.md dist -Force
-Get-FileHash dist\drivercli.exe -Algorithm SHA256 | Format-List Hash, Path
+# Upload both files to the GitHub release, `drivercli update` needs the checksum.
+$hash = (Get-FileHash dist\drivercli.exe -Algorithm SHA256).Hash.ToLower()
+[IO.File]::WriteAllText("$PSScriptRoot\dist\drivercli.exe.sha256", "$hash  drivercli.exe`n")
+"SHA-256: $hash"
