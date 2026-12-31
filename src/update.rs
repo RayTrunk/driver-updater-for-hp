@@ -4,6 +4,7 @@ use crate::package::{final_url, get_to_file, sha256_file};
 use crate::runner::{RunResult, run_with_output};
 use crate::system::WorkDir;
 use anyhow::Context;
+use minisign_verify::{PublicKey, Signature};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,6 +13,9 @@ use std::time::Duration;
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const EXE: &str = "drivercli.exe";
+/// Öffentliche minisign-Schlüssel des Herausgebers. Der geheime liegt nicht auf GitHub, ein
+/// übernommenes Konto kann deshalb keine Updates verteilen.
+pub const PUBLIC_KEYS: &[&str] = &["RWT/69CdxVzbphkZhPYLOYd9m8Gag+A6sEcK6GyoVoL1NF+3U9Bwf/Us"];
 /// Nur für das Zeitlimit des Downloads
 const EXPECTED_SIZE: u64 = 10_000_000;
 
@@ -67,8 +71,24 @@ pub fn parse_checksum(text: &str) -> anyhow::Result<String> {
         .with_context(|| t!("Prüfsumme nicht lesbar", "checksum not readable"))
 }
 
-/// Lädt die EXE nach `dir` und prüft Prüfsumme und Versionsangabe.
-pub fn download_version(version: Version, dir: &Path) -> anyhow::Result<(PathBuf, String)> {
+/// Gültig ist die Unterschrift mit einem der Schlüssel, so lässt sich einer ablösen.
+pub fn verify_signature(file: &[u8], signature: &str, keys: &[&str]) -> anyhow::Result<()> {
+    if keys.is_empty() {
+        fail!("Diese Ausgabe enthält keinen Schlüssel für Updates", "this build contains no key for updates");
+    }
+    let signature = Signature::decode(signature)
+        .map_err(|e| error!("Signatur nicht lesbar ({e})", "signature not readable ({e})"))?;
+    let valid = |key: &&str| PublicKey::from_base64(key).is_ok_and(|k| k.verify(file, &signature, false).is_ok());
+    if !keys.iter().any(valid) {
+        fail!("Signatur ungültig, die Datei stammt nicht vom Herausgeber", "invalid signature, the file does not come from the publisher");
+    }
+    Ok(())
+}
+
+/// Lädt die EXE nach `dir`, prüft Signatur und Prüfsumme und erst danach die Versionsangabe,
+/// denn dafür muss die Datei starten. Die Version verhindert, dass eine alte, gültig
+/// signierte Datei als neue ausgegeben wird.
+pub fn download_version(version: Version, dir: &Path, keys: &[&str]) -> anyhow::Result<(PathBuf, String)> {
     let base = format!("{REPOSITORY}/releases/download/v{version}/{EXE}");
     let sum_file = dir.join("sha256.txt");
     get_to_file(&format!("{base}.sha256"), &sum_file, 0, None)?;
@@ -77,6 +97,10 @@ pub fn download_version(version: Version, dir: &Path) -> anyhow::Result<(PathBuf
     if get_to_file(&base, &exe, EXPECTED_SIZE, None)? != expected {
         fail!("Prüfsumme stimmt nicht", "checksum mismatch");
     }
+    let signature_file = dir.join("signature.txt");
+    get_to_file(&format!("{base}.minisig"), &signature_file, 0, None)
+        .with_context(|| t!("Signatur nicht ladbar", "signature cannot be downloaded"))?;
+    verify_signature(&fs::read(&exe)?, &String::from_utf8_lossy(&fs::read(&signature_file)?), keys)?;
     let (result, output) = run_with_output(&exe, &["--version".into()], Duration::from_secs(30))?;
     if result != RunResult::Exited(0) || output.trim() != format!("drivercli {version}") {
         fail!("Die geladene Datei meldet sich nicht als Version {version}", "the downloaded file does not identify as version {version}");
@@ -129,6 +153,6 @@ pub fn remove_old_exe() {
 pub fn install_version(version: Version) -> anyhow::Result<()> {
     let exe = std::env::current_exe()?;
     let work = WorkDir::create()?;
-    let (new, checksum) = download_version(version, work.path())?;
+    let (new, checksum) = download_version(version, work.path(), PUBLIC_KEYS)?;
     replace_exe(&new, &checksum, &exe)
 }

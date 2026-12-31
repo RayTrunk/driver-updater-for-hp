@@ -60,9 +60,9 @@ drivercli update              bei GitHub nachsehen, nichts ändern (Code 10: neu
 drivercli update --install    herunterladen, prüfen und diese EXE ersetzen
 ```
 
-Von allein aktualisiert sich `drivercli` nie. Die neue Datei wird nur eingespielt, wenn ihre
-SHA-256-Prüfsumme zu der aus dem Release passt und sie sich mit der erwarteten Version meldet.
-Sonst bleibt die alte Datei. Die Vorgängerversion liegt bis zum nächsten Start als
+Von allein aktualisiert sich `drivercli` nie. Die neue Datei wird nur eingespielt, wenn sie gültig
+vom Herausgeber signiert ist, die SHA-256-Prüfsumme passt und sie sich mit der erwarteten Version
+meldet. Sonst bleibt die alte Datei. Die Vorgängerversion liegt bis zum nächsten Start als
 `drivercli.exe.old` daneben.
 
 Jedes Release enthält `drivercli.exe.sha256`. Von Hand vergleichst du die Datei so:
@@ -71,8 +71,14 @@ Jedes Release enthält `drivercli.exe.sha256`. Von Hand vergleichst du die Datei
 Get-FileHash .\drivercli.exe
 ```
 
-Die Prüfsumme erkennt beschädigte oder veränderte Downloads. Übernimmt jemand das GitHub-Konto,
-hilft sie nicht, denn dann ließen sich beide Dateien austauschen.
+Die Prüfsumme erkennt nur beschädigte Downloads. Seit Version 0.5.3 ist jedes Release zusätzlich mit
+[minisign](https://jedisct1.github.io/minisign/) signiert. Der geheime Schlüssel liegt nicht auf
+GitHub. Wer das Konto übernimmt, kann also kein Update veröffentlichen, das `drivercli` annimmt. So
+prüfst du die Signatur von Hand:
+
+```text
+minisign -Vm drivercli.exe -P RWT/69CdxVzbphkZhPYLOYd9m8Gag+A6sEcK6GyoVoL1NF+3U9Bwf/Us
+```
 
 ## Über ACMP
 
@@ -195,7 +201,7 @@ Entpackt wird in einen Ordner, auf den nur Administratoren und SYSTEM Zugriff ha
 gelöscht. Es gibt keine Telemetrie. Das Tool spricht nur mit HP und bei `drivercli update` mit
 GitHub. Ins BIOS schreibt es nur mit `firmware --flash-bios`.
 
-Auch die Grenzen solltest du kennen. Die EXE ist nicht signiert, und es gab keine professionelle
+Auch die Grenzen solltest du kennen. Die EXE hat kein Windows-Zertifikat, und es gab keine professionelle
 Sicherheitsprüfung. Der Code entstand mit viel Hilfe einer KI und wurde auch mit KI geprüft. Ob ein
 Zertifikat gesperrt wurde, prüft das Tool nicht. Mit `--source` vertraut es dem angegebenen Ordner,
 dort sollten also nur Administratoren schreiben dürfen. Wer sichergehen will, liest den Quelltext

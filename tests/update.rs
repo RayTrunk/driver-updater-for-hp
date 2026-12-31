@@ -1,5 +1,8 @@
 use drivercli::package::sha256_file;
-use drivercli::update::{Version, download_version, latest_version, parse_checksum, replace_exe, version_from_url};
+use drivercli::update::{
+    PUBLIC_KEYS, Version, download_version, latest_version, parse_checksum, replace_exe, verify_signature,
+    version_from_url,
+};
 use std::fs;
 use std::os::windows::fs::OpenOptionsExt;
 
@@ -71,7 +74,45 @@ fn ersetzen_und_im_fehlerfall_behalten() {
 fn echtes_release_laden() {
     assert!(latest_version().unwrap() >= v("0.4.0"));
     let dir = tempfile::tempdir().unwrap();
-    let (exe, summe) = download_version(v("0.4.0"), dir.path()).unwrap();
-    assert_eq!(sha256_file(&exe).unwrap(), summe);
-    assert!(download_version(v("0.0.1"), dir.path()).is_err(), "gibt es nicht");
+    // Ältere Releases sind nicht signiert und dürfen nicht mehr angenommen werden.
+    let e = download_version(v("0.5.2"), dir.path(), PUBLIC_KEYS).unwrap_err();
+    assert!(format!("{e:#}").contains("Signatur"), "{e:#}");
+    assert!(download_version(v("0.0.1"), dir.path(), PUBLIC_KEYS).is_err(), "gibt es nicht");
+}
+
+fn unterschreiben(datei: &[u8]) -> (String, String) {
+    let paar = minisign::KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+    let signatur = minisign::sign(None, &paar.sk, datei, Some("drivercli"), None).unwrap();
+    (paar.pk.to_base64(), signatur.into_string())
+}
+
+#[test]
+fn eingebaute_schluessel_sind_lesbar() {
+    assert!(!PUBLIC_KEYS.is_empty());
+    assert!(PUBLIC_KEYS.iter().all(|k| minisign_verify::PublicKey::from_base64(k).is_ok()));
+}
+
+#[test]
+fn nur_unterschriebene_dateien() {
+    let (schluessel, signatur) = unterschreiben(b"echt");
+    let (fremd, fremde_signatur) = unterschreiben(b"echt");
+    assert!(verify_signature(b"echt", &signatur, &[&schluessel]).is_ok());
+    assert!(verify_signature(b"echt", &signatur, &[&fremd, &schluessel]).is_ok(), "zweiter Schlüssel");
+    assert!(verify_signature(b"falsch", &signatur, &[&schluessel]).is_err(), "veränderte Datei");
+    assert!(verify_signature(b"echt", &fremde_signatur, &[&schluessel]).is_err(), "fremder Schlüssel");
+    assert!(verify_signature(b"echt", &signatur, &[]).is_err(), "ohne Schlüssel nie gültig");
+    assert!(verify_signature(b"echt", "", &[&schluessel]).is_err());
+    assert!(verify_signature(b"echt", "<html>", &[&schluessel]).is_err());
+    assert!(verify_signature(b"echt", &signatur, &["kaputt"]).is_err());
+}
+
+/// Mit dem Werkzeug aus sign.ps1 erzeugt: DRIVERCLI_TEST_SIGNED zeigt auf einen Ordner mit
+/// `datei`, `datei.minisig` und `key.pub`.
+#[test]
+#[ignore = "braucht DRIVERCLI_TEST_SIGNED"]
+fn signatur_von_rsign() {
+    let dir = std::path::PathBuf::from(std::env::var("DRIVERCLI_TEST_SIGNED").unwrap());
+    let text = |n: &str| fs::read_to_string(dir.join(n)).unwrap();
+    let schluessel = text("key.pub").lines().last().unwrap().trim().to_string();
+    verify_signature(&fs::read(dir.join("datei")).unwrap(), &text("datei.minisig"), &[&schluessel]).unwrap();
 }

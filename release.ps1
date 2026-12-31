@@ -20,8 +20,9 @@ $exe = 'target\dist\release\drivercli.exe'
 $text = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes((Resolve-Path $exe)))
 if ($text.Contains($env:USERPROFILE)) { throw 'The binary still contains the user profile path' }
 New-Item -ItemType Directory -Force dist | Out-Null
+Remove-Item dist\drivercli.exe.minisig -ErrorAction SilentlyContinue   # belongs to the previous build
 Copy-Item $exe, LICENSE, README.md, README.de.md dist -Force
-# Upload both files to the GitHub release, `drivercli update` needs the checksum.
+# Then run sign.ps1. `drivercli update` needs the EXE, the checksum and the signature.
 $hash = (Get-FileHash dist\drivercli.exe -Algorithm SHA256).Hash.ToLower()
 [IO.File]::WriteAllText("$PSScriptRoot\dist\drivercli.exe.sha256", "$hash  drivercli.exe`n")
 "SHA-256: $hash"

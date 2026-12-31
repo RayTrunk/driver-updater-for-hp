@@ -58,9 +58,9 @@ drivercli update              check GitHub for a new version, change nothing (co
 drivercli update --install    download it, verify it and replace this EXE
 ```
 
-`drivercli` never updates itself on its own. The new file is only put in place if its SHA-256
-checksum matches the one from the release and it reports the expected version. Otherwise the old
-file stays. The previous version remains next to it as `drivercli.exe.old` until the next start.
+`drivercli` never updates itself on its own. The new file is only put in place if
+it carries a valid signature from the publisher, its SHA-256 checksum matches and it reports the
+expected version. Otherwise the old file stays. The previous version remains next to it as `drivercli.exe.old` until the next start.
 
 Every release contains `drivercli.exe.sha256`. To check a download by hand, compare it with:
 
@@ -68,8 +68,14 @@ Every release contains `drivercli.exe.sha256`. To check a download by hand, comp
 Get-FileHash .\drivercli.exe
 ```
 
-The checksum detects damaged or modified downloads. It cannot protect you if somebody takes over
-the GitHub account, because they could replace both files.
+The checksum only detects damaged downloads. Since version 0.5.3 every release is also signed with
+[minisign](https://jedisct1.github.io/minisign/). The secret key is not on GitHub, so somebody who
+takes over the account cannot publish an update that `drivercli` accepts. To check the signature by
+hand:
+
+```text
+minisign -Vm drivercli.exe -P RWT/69CdxVzbphkZhPYLOYd9m8Gag+A6sEcK6GyoVoL1NF+3U9Bwf/Us
+```
 
 ## Deployment
 
@@ -190,7 +196,7 @@ Files are unpacked in a folder that only administrators and SYSTEM can access, a
 afterwards. There is no telemetry. The tool only contacts HP, and GitHub if you run
 `drivercli update`. It writes to the BIOS only with `firmware --flash-bios`.
 
-You should also know the limits. The EXE is not code-signed, and there has been no professional
+You should also know the limits. The EXE has no Windows code signing certificate, and there has been no professional
 security audit. The code was written with a lot of help from an AI assistant and reviewed with AI
 as well. Certificate revocation is not checked. With `--source`, the tool trusts the folder you
 point it to, so only administrators should be able to write there. If you want to be sure, read the
