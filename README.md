@@ -195,7 +195,7 @@ well, otherwise it is not opened. The drivers are then installed by Windows itse
 `pnputil`, which applies its usual driver signature rules.
 
 Files are unpacked in a folder that only administrators and SYSTEM can access, and deleted
-afterwards. There is no telemetry. The tool only contacts HP, and GitHub if you run
+afterwards. There is no telemetry, see [Privacy](PRIVACY.md). The tool only contacts HP, and GitHub if you run
 `drivercli update`. It writes to the BIOS only with `firmware --flash-bios`.
 
 You should also know the limits. The EXE has no Windows code signing certificate, and there has been no professional

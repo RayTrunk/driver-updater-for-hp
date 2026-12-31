@@ -200,7 +200,7 @@ sonst wird es nicht geöffnet. Die Treiber installiert dann Windows selbst über
 üblichen Regeln für Treibersignaturen.
 
 Entpackt wird in einen Ordner, auf den nur Administratoren und SYSTEM Zugriff haben. Danach wird er
-gelöscht. Es gibt keine Telemetrie. Das Tool spricht nur mit HP und bei `drivercli update` mit
+gelöscht. Es gibt keine Telemetrie, siehe [Datenschutz](PRIVACY.de.md). Das Tool spricht nur mit HP und bei `drivercli update` mit
 GitHub. Ins BIOS schreibt es nur mit `firmware --flash-bios`.
 
 Auch die Grenzen solltest du kennen. Die EXE hat kein Windows-Zertifikat, und es gab keine professionelle
