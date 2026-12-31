@@ -14,6 +14,8 @@ that updates the BIOS.
 > does it provide support. HP is a trademark of HP Inc. and is mentioned here only to say which
 > devices the tool is made for. Use it at your own risk, especially the BIOS update.
 
+![drivercli help output in a Windows console](assets/screenshot.png)
+
 ## By hand
 
 Open a console as administrator:

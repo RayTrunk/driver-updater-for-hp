@@ -15,6 +15,8 @@ einen eigenen Befehl.
 > sagen, für welche Geräte das Tool gedacht ist. Nutzung auf eigene Gefahr, besonders beim
 > BIOS-Update.
 
+![Hilfe von drivercli in der Windows-Konsole, englische Ausgabe](assets/screenshot.png)
+
 ## Von Hand
 
 Konsole als Administrator öffnen:
