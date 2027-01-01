@@ -2,7 +2,7 @@
 
 [Deutsch](PRIVACY.de.md)
 
-This page describes what `drivercli` 0.6.0 stores and transmits. The short version: there is no
+This page describes what `drivercli` 0.7.0 stores and transmits. The short version: there is no
 telemetry, no user account and no server of mine. I do not receive any data from the program.
 
 ## Connections

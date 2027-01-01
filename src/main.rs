@@ -10,7 +10,7 @@ use drivercli::firmware::{BiosState, BIOS_TOOLS, PATIENCE, bios_state, flash_res
 use drivercli::history;
 use drivercli::install::{Host, LocalSource, OnlineSource, TOTAL_LIMIT, WindowsHost, install};
 use drivercli::lang;
-use drivercli::manifest::build_store;
+use drivercli::manifest::{Store, build_store};
 use drivercli::outcome::{AppError, DriverResult, REBOOT_REQUIRED, UPDATES_AVAILABLE, overall_exit_code};
 use drivercli::report::{Report, change_text, release_type_text, write_scan_json};
 use drivercli::runner::{RunResult, process_exists, run_uninterrupted};
@@ -97,15 +97,23 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
     let work;
     let mut settled = HashSet::new();
     let mut catalog_os = None;
+    let (mut complete, mut notes) = (true, Vec::new());
     let store = match &args.source {
         Some(source) => LocalSource::new(source, &sys).stock()?,
         None => {
-            say!("Zum Vergleichen werden neue Pakete von HP geladen, installiert wird nichts.", "New packages are downloaded from HP for comparison, nothing is installed.");
             work = WorkDir::create()?;
             let mut online = OnlineSource::new(&sys, work.path(), None, Cache::load(&cache_file()));
-            let store = online.overview(&devices, &mut |t| println!("{t}"))?;
-            // Ohne Adminrechte nicht möglich, der nächste Lauf lädt dann erneut.
-            online.cache.save(&cache_file()).ok();
+            let store = if args.full {
+                say!("Zum Vergleichen werden neue Pakete von HP geladen, installiert wird nichts.", "New packages are downloaded from HP for comparison, nothing is installed.");
+                let store = online.overview(&devices, &mut |t| println!("{t}"))?;
+                // Ohne Adminrechte nicht möglich, der nächste Lauf lädt dann erneut.
+                online.cache.save(&cache_file()).ok();
+                store
+            } else {
+                let quick = online.quick_overview(&devices, &mut |t| println!("{t}"))?;
+                (complete, notes) = (quick.is_complete(), quick.notes());
+                Store { base: PathBuf::new(), manifest: quick.manifest, failures: Vec::new() }
+            };
             settled = online.settled_packages(&devices);
             catalog_os = online.catalog_os.take();
             store
@@ -122,7 +130,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
         0
     };
     if let Some(json) = &args.json {
-        write_scan_json(json, &sys, catalog_os.as_ref(), &candidates, &store.failures, code)?;
+        write_scan_json(json, &sys, catalog_os.as_ref(), &candidates, &store.failures, complete, code)?;
     }
     let (unclear, open): (Vec<_>, Vec<_>) =
         candidates.into_iter().partition(|c| c.reason == Reason::Unclear);
@@ -143,6 +151,11 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
         for c in &unclear {
             println!("          {} ({}, {})", c.device, c.driver.package_name, c.driver.package_id);
         }
+    }
+    if !notes.is_empty() {
+        println!();
+        notes.iter().for_each(|n| println!("{n}"));
+        say!("Genauer, aber mit großem Download: drivercli scan --full", "More precise, but with a large download: drivercli scan --full");
     }
     Ok(code)
 }
@@ -443,11 +456,10 @@ fn select_packages(
     let store = match local {
         Some(local) => local.stock()?,
         None => {
-            rep.line(&t!("Zum Vergleichen werden neue Pakete von HP geladen.", "New packages are downloaded from HP for comparison."));
-            let store = online.overview(&devices, &mut |t| rep.line(t))?;
-            online.cache.save(&cache_file()).ok();
+            let quick = online.quick_overview(&devices, &mut |t| rep.line(t))?;
+            quick.notes().iter().for_each(|n| rep.line(n));
             settled = online.settled_packages(&devices);
-            store
+            Store { base: PathBuf::new(), manifest: quick.manifest, failures: Vec::new() }
         }
     };
     let mut candidates = select(&store.manifest, &devices, &args.skip_class);

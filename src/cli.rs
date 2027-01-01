@@ -25,6 +25,7 @@ const ENGLISH: &[(&str, &str, &str)] = &[
     ("", "json", "Additionally write the result as JSON"),
     ("", "log", r"Log file [default: C:\Windows\Logs\drivercli\drivercli.log]"),
     ("", "silent", "No console output"),
+    ("scan", "full", "Open all matching packages instead of using the catalog, downloads 1 GB or more"),
     ("install", "skip_class", "Skip device classes, e.g. Net,Display"),
     ("install", "only", "Install only these packages, e.g. sp175179,sp174725 (see drivercli scan)"),
     ("install", "select", "Show a list in the terminal and install the selected packages"),
@@ -144,6 +145,9 @@ pub struct ScanArgs {
     /// Vorbereiteter Treiberordner, ohne Angabe wird direkt von HP geladen
     #[arg(long)]
     pub source: Option<PathBuf>,
+    /// Alle passenden Pakete öffnen statt den Katalog zu nutzen, lädt 1 GB oder mehr
+    #[arg(long, conflicts_with = "source")]
+    pub full: bool,
     /// Ergebnis zusätzlich als JSON schreiben
     #[arg(long)]
     pub json: Option<PathBuf>,

@@ -2,7 +2,7 @@ use drivercli::cache::Cache;
 use drivercli::choose::choices;
 use drivercli::devices::{Device, InstalledDriver, list_devices};
 use drivercli::inf::InfInfo;
-use drivercli::install::{Host, LocalSource, OnlineSource, install, map_pnputil};
+use drivercli::install::{Host, LocalSource, OnlineSource, install, map_pnputil, publisher_unconfirmed};
 use drivercli::manifest::{DriverEntry, FileHash, Manifest, Store, save, store_dir};
 use drivercli::outcome::DriverResult::{self, *};
 use drivercli::package::sha256_file;
@@ -143,6 +143,7 @@ struct Attrappe {
     codes: fn(&str) -> RunResult,
     aufrufe: RefCell<Vec<String>>,
     erwartet_lokal: Vec<PathBuf>,
+    fragt: fn(&str) -> bool,
 }
 
 impl Host for Attrappe {
@@ -158,6 +159,9 @@ impl Host for Attrappe {
         let name = inf.file_stem().unwrap().to_string_lossy().into_owned();
         self.aufrufe.borrow_mut().push(name.clone());
         Ok((self.codes)(&name))
+    }
+    fn would_ask(&self, inf: &Path) -> bool {
+        (self.fragt)(&inf.file_stem().unwrap().to_string_lossy())
     }
 }
 
@@ -200,6 +204,7 @@ fn attrappe(durchgaenge: Vec<Vec<Device>>, codes: fn(&str) -> RunResult) -> Attr
         codes,
         aufrufe: RefCell::default(),
         erwartet_lokal: vec![],
+        fragt: |_| false,
     }
 }
 
@@ -220,6 +225,36 @@ fn nach_fehler_geht_es_weiter_und_alles_ist_vorher_lokal() {
     assert!(matches!(r[0].1, Failed(_)));
     assert_eq!(r[1].1, InstalledRebootRequired);
     assert_eq!(r[2].1, NotNeeded);
+}
+
+#[test]
+fn treiber_mit_nachfrage_wird_ausgelassen() {
+    let a = Aufbau::neu(&[("a", "ID1"), ("b", "ID2")]);
+    let mut h = attrappe(vec![vec![geraet("ID1", None), geraet("ID2", None)]], |_| RunResult::Exited(0));
+    h.fragt = |n| n == "a";
+    let r = a.lauf(&h);
+    assert_eq!(*h.aufrufe.borrow(), ["b"], "pnputil startet für a nie");
+    assert!(matches!(&r[0].1, Skipped(grund) if grund.contains("nachfragen")));
+    assert_eq!(r[1].1, Installed);
+    let codes: Vec<_> = r.into_iter().map(|(_, r)| r).collect();
+    assert_eq!(drivercli::outcome::overall_exit_code(&codes), 0, "kein Fehler");
+    let log = fs::read_to_string(a.dir.path().join("log.txt")).unwrap();
+    assert!(log.contains("ausgelassen: Windows würde nachfragen"), "{log}");
+}
+
+/// HPDRV_TEST_EXTRACT=<Ordner mit entpacktem sp175010>. Nur auf einem PC sinnvoll, der HP
+/// nicht als Herausgeber eingetragen hat.
+#[test]
+#[ignore = "braucht HPDRV_TEST_EXTRACT"]
+fn echte_signaturen() {
+    let p = PathBuf::from(std::env::var("HPDRV_TEST_EXTRACT").unwrap()).join(r"sp175010\src");
+    for von_microsoft in [r"Drivers\1.base\hpcustomcapdriver.inf", r"Drivers\2.ext\hpcustomcapext.inf", r"Drivers\3.Comp\hpcustomcapcomp.inf"] {
+        let inf = p.join(von_microsoft);
+        assert!(inf.is_file() && !publisher_unconfirmed(&inf), "{von_microsoft}");
+    }
+    let alt = p.join(r"legacy\AppEnablingServicesExtPre_x64\hpcustomcapcomp.inf");
+    assert!(alt.is_file() && publisher_unconfirmed(&alt));
+    assert!(!publisher_unconfirmed(Path::new(r"C:\gibt-es-nicht.inf")));
 }
 
 #[test]
@@ -321,7 +356,38 @@ fn pro_mini() -> SystemInfo {
     }
 }
 
-/// Auswahl wie bei `--select`: Übersicht, ein Paket wählen, nur dieses bereitstellen.
+/// Der Katalog allein muss zum selben Ergebnis kommen wie das geöffnete Paket.
+#[test]
+#[ignore = "braucht Internet"]
+fn schneller_vergleich_ohne_download() {
+    let sys = pro_mini();
+    let fehlt = [geraet(r"ACPI\INTC1070", None)];
+    let work = tempfile::tempdir().unwrap();
+    let mut quelle = OnlineSource::new(&sys, work.path(), None, Cache::default());
+    let schnell = quelle.quick_overview(&fehlt, &mut |t| assert!(!t.starts_with("Lade sp"), "{t}")).unwrap();
+    assert!(!quelle.loaded() && !work.path().join("hp").exists(), "nichts geladen");
+    assert!(schnell.estimated && !schnell.is_complete() && !schnell.notes().is_empty());
+    let genau = quelle.overview(&fehlt, &mut |_| {}).unwrap();
+    let kurz = |m: &Manifest, stand: Stand| {
+        let g = [geraet(r"ACPI\INTC1070", stand)];
+        select(m, &g, &[]).iter().map(|c| (c.driver.package_id.clone(), c.reason, c.driver.info.version)).collect::<Vec<_>>()
+    };
+    let info = &select(&genau.manifest, &fehlt, &[])[0].driver.info;
+    for stand in [
+        None,
+        Some((info.provider.as_str(), (2020, 1, 1), [1, 0, 0, 0])),
+        Some((info.provider.as_str(), info.date, info.version)),
+        Some(("Microsoft", (2006, 6, 21), [10, 0, 0, 0])),
+    ] {
+        assert_eq!(kurz(&schnell.manifest, stand), kurz(&genau.manifest, stand), "{stand:?}");
+    }
+    // Einmal geöffnet, kommen die genauen Angaben aus dem Cache.
+    let danach = quelle.quick_overview(&fehlt, &mut |_| {}).unwrap();
+    assert!(!danach.estimated);
+    assert_eq!(danach.manifest.drivers, genau.manifest.drivers);
+}
+
+/// Auswahl wie bei `--select`: schnelle Übersicht, ein Paket wählen, nur dieses laden.
 #[test]
 #[ignore = "braucht Internet"]
 fn auswahl_nach_der_uebersicht() {
@@ -329,7 +395,7 @@ fn auswahl_nach_der_uebersicht() {
     let fehlt = [geraet(r"ACPI\INTC1070", None)];
     let work = tempfile::tempdir().unwrap();
     let mut quelle = OnlineSource::new(&sys, work.path(), None, Cache::default());
-    let s = quelle.overview(&fehlt, &mut |_| {}).unwrap();
+    let s = quelle.quick_overview(&fehlt, &mut |_| {}).unwrap();
     let liste = choices(&select(&s.manifest, &fehlt, &[]));
     assert_eq!(liste.len(), 1);
     assert!(!liste[0].release_type.is_empty());
@@ -338,7 +404,8 @@ fn auswahl_nach_der_uebersicht() {
     quelle.force = true;
     let mut log = Vec::new();
     let s = quelle.stock(&fehlt, &[], &mut |t| log.push(t.to_string())).unwrap();
-    assert!(log.is_empty(), "kein zweiter Download, keine Netzprüfung: {log:?}");
+    assert_eq!(log.len(), 1, "nur der eine Download, keine Netzprüfung: {log:?}");
+    assert!(log[0].starts_with(&format!("Lade {id} ")));
     assert!(s.manifest.drivers.iter().all(|d| d.package_id == id) && !s.manifest.drivers.is_empty());
     assert!(s.base.join(&s.manifest.drivers[0].inf).is_file(), "liegt bereit");
     assert_eq!(s.failures.len(), 1);
@@ -410,11 +477,12 @@ fn scan_json() {
     };
     let m = manifest(vec![treiber("a", "Net", "ID1"), treiber("b", "Net", "ID2")]);
     let geraete = [geraet("ID1", None), geraet("ID2", Some(("Intel", (2020, 1, 1), [1, 0, 0, 0])))];
-    write_scan_json(&datei, &sys, Some(&"win11-24H2".parse().unwrap()), &select(&m, &geraete, &[]), &[], 10).unwrap();
+    write_scan_json(&datei, &sys, Some(&"win11-24H2".parse().unwrap()), &select(&m, &geraete, &[]), &[], false, 10).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&fs::read(&datei).unwrap()).unwrap();
     assert_eq!(v["exit_code"], 10);
     assert_eq!(v["updates_available"], true);
     assert_eq!(v["catalog_os"], "win11-24H2");
+    assert_eq!(v["complete"], false);
     assert_eq!(v["platform_id"], "8AC9");
     assert_eq!(v["computer_name"], "PC-01");
     assert_eq!(v["bios_version"], "U23 Ver. 02.24.01");

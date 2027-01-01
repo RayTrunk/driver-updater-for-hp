@@ -1,5 +1,5 @@
 use drivercli::catalog::{
-    available_versions, catalog_url, driver_packages, fetch_catalog, fetch_catalog_from, fetch_driver_catalog,
+    CatalogPackage,    available_versions, catalog_url, driver_packages, fetch_catalog, fetch_catalog_from, fetch_driver_catalog,
     fetch_driver_catalog_from, older_version, parse_catalog,
 };
 use drivercli::system::OsId;
@@ -20,6 +20,11 @@ fn katalog_lesen() {
     assert_eq!(hid.release_type, "recommended");
     let wlan = alle.iter().find(|p| p.id == "sp900006").unwrap();
     assert_eq!(wlan.release_type, "", "fehlende Angabe ist kein Fehler");
+    assert_eq!(hid.drivers.len(), 1, "zwei Geräte, ein Treiberstand");
+    assert_eq!((hid.drivers[0].date, hid.drivers[0].version), ((2026, 3, 15), [2, 2, 0, 10]));
+    assert_eq!((hid.drivers[0].class.as_str(), hid.drivers[0].provider.as_str()), ("System", "Example"));
+    assert_eq!(hid.drivers[0].hardware_ids, hid.hardware_ids);
+    assert!(wlan.drivers.is_empty() && !wlan.hardware_ids.is_empty(), "leere Version zählt nicht");
     assert!(hid.url.starts_with("https://ftp.hp.com/pub/softpaq/"));
     assert!(hid.url.ends_with("/sp900007.exe"));
     assert_eq!(hid.sha256.as_ref().unwrap().len(), 64);
@@ -141,6 +146,12 @@ fn reserve_nennt_dieselben_treiber() {
     let gleich = gleich.count();
     // HP pflegt beide Quellen nicht auf die Minute gleich.
     assert!(gleich * 10 >= a.len() * 8, "{gleich} von {}", a.len());
+    let wlan = |l: &[CatalogPackage]| {
+        let p = l.iter().find(|p| p.name.starts_with("Intel WLAN")).unwrap();
+        let d = p.drivers.iter().find(|d| d.class.eq_ignore_ascii_case("Net")).unwrap();
+        (d.provider.clone(), d.date, d.version)
+    };
+    assert_eq!(wlan(&a), wlan(&b));
     assert!(b.iter().filter(|p| !p.hardware_ids.is_empty()).count() * 10 >= b.len() * 8);
 }
 

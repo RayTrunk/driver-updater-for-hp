@@ -2,7 +2,7 @@
 
 [English](PRIVACY.md)
 
-Diese Seite beschreibt, was `drivercli` 0.6.0 speichert und überträgt. Kurz gesagt: Es gibt keine
+Diese Seite beschreibt, was `drivercli` 0.7.0 speichert und überträgt. Kurz gesagt: Es gibt keine
 Telemetrie, kein Benutzerkonto und keinen Server von mir. Ich bekomme vom Programm keinerlei Daten.
 
 ## Verbindungen

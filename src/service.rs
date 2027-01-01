@@ -4,7 +4,8 @@
 //! Die Antwort ist anders als der Katalog nicht signiert. Jedes Paket muss deshalb weiterhin
 //! eine gültige HP-Signatur haben, und BIOS-Angaben werden hier nicht übernommen.
 
-use crate::catalog::{Catalog, CatalogPackage};
+use crate::catalog::{Catalog, CatalogPackage, ListedDriver, add_listed};
+use crate::inf::InfInfo;
 use crate::package::get_to_file;
 use crate::system::OsId;
 use serde::Deserialize;
@@ -60,6 +61,10 @@ struct SoftpaqDrivers {
 #[serde(rename_all = "camelCase")]
 struct Driver {
     device_id: Option<String>,
+    class: Option<String>,
+    provider: Option<String>,
+    driver_date: Option<String>,
+    driver_version: Option<String>,
 }
 
 /// Der Dienst erwartet die Buildnummer. Werte aus HPs Modellliste.
@@ -96,8 +101,20 @@ pub fn parse(json: &[u8], wanted: &OsId) -> anyhow::Result<Catalog> {
             list.push(id);
         }
     };
+    let mut drivers: HashMap<u32, Vec<InfInfo>> = HashMap::new();
     for package in answer.softpaq_drivers.into_iter().flatten() {
-        package.drivers.into_iter().flatten().for_each(|d| add(package.softpaq_id, d.device_id));
+        for d in package.drivers.into_iter().flatten() {
+            if let Some(id) = d.device_id.as_deref().map(str::trim).filter(|i| !i.is_empty()) {
+                let listed = ListedDriver {
+                    class: d.class.as_deref().unwrap_or_default(),
+                    provider: d.provider.as_deref().unwrap_or_default(),
+                    date: d.driver_date.as_deref().unwrap_or_default(),
+                    version: d.driver_version.as_deref().unwrap_or_default(),
+                };
+                add_listed(drivers.entry(package.softpaq_id).or_default(), &listed, &[id.to_uppercase()]);
+            }
+            add(package.softpaq_id, d.device_id);
+        }
     }
     let mut packages = Vec::new();
     for s in answer.softpaqs.into_iter().flatten() {
@@ -128,7 +145,7 @@ pub fn parse(json: &[u8], wanted: &OsId) -> anyhow::Result<Catalog> {
             let mut hardware_ids = ids.remove(&number).unwrap_or_default();
             hardware_ids.sort();
             hardware_ids.dedup();
-            CatalogPackage { hardware_ids, ..package }
+            CatalogPackage { hardware_ids, drivers: drivers.remove(&number).unwrap_or_default(), ..package }
         })
         .collect();
     let os = OsId { major: answer.os.win_major_version, release: answer.os.display_version.to_uppercase() };

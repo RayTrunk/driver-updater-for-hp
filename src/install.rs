@@ -3,7 +3,7 @@
 use crate::cache::Cache;
 use crate::catalog::{CatalogPackage, driver_packages, fetch_driver_catalog};
 use crate::devices::{Device, list_devices};
-use crate::manifest::{DriverEntry, Store, build_store, copy_verified, load, store_dir};
+use crate::manifest::{DriverEntry, Manifest, Store, build_store, copy_verified, load, store_dir};
 use crate::outcome::{AppError, DriverResult};
 use crate::package::{expired, reachable};
 use crate::report::Report;
@@ -13,7 +13,11 @@ use crate::system::{OsId, SystemInfo, system_dir};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use windows::Win32::Devices::DeviceAndDriverInstallation::CMP_WaitNoPendingInstallEvents;
+use windows::Win32::Devices::DeviceAndDriverInstallation::{
+    CMP_WaitNoPendingInstallEvents, SP_INF_SIGNER_INFO_V2_W, SetupVerifyInfFileW,
+};
+use windows::Win32::Foundation::ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED;
+use windows::core::HSTRING;
 
 /// Manche Geräte erscheinen erst nach dem Treiber eines übergeordneten Geräts.
 const MAX_PASSES: usize = 3;
@@ -34,6 +38,8 @@ fn wait_until(limit: Duration, ready: impl Fn() -> bool) {
 pub trait Host {
     fn devices(&self) -> anyhow::Result<Vec<Device>>;
     fn add_driver(&self, inf: &Path) -> anyhow::Result<RunResult>;
+    /// Würde Windows vor der Installation nachfragen?
+    fn would_ask(&self, inf: &Path) -> bool;
 }
 
 pub struct WindowsHost;
@@ -49,6 +55,19 @@ impl Host for WindowsHost {
         let args = ["/add-driver".into(), inf.as_os_str().to_owned(), "/install".into()];
         run(&system_dir()?.join("pnputil.exe"), &args, PNPUTIL_TIMEOUT)
     }
+
+    fn would_ask(&self, inf: &Path) -> bool {
+        publisher_unconfirmed(inf)
+    }
+}
+
+/// Nur vom Hersteller signiert, und Windows vertraut ihm noch nicht. In diesem Fall öffnet
+/// Windows ein Fenster, das bei einem Lauf als SYSTEM niemand sieht. Andere Fehler beurteilt
+/// pnputil selbst, ohne zu fragen.
+pub fn publisher_unconfirmed(inf: &Path) -> bool {
+    let mut info = SP_INF_SIGNER_INFO_V2_W { cbSize: size_of::<SP_INF_SIGNER_INFO_V2_W>() as u32, ..Default::default() };
+    let verified = unsafe { SetupVerifyInfFileW(&HSTRING::from(inf.as_os_str()), None, &mut info) };
+    verified.ok().is_err_and(|e| e.code() == ERROR_AUTHENTICODE_TRUST_NOT_ESTABLISHED.to_hresult())
 }
 
 pub fn map_pnputil(r: RunResult) -> DriverResult {
@@ -107,6 +126,33 @@ impl<'a> LocalSource<'a> {
         // Fehler nur im ersten Durchgang melden.
         self.loaded = Some(Store { failures: Vec::new(), ..store.clone() });
         Ok(store)
+    }
+}
+
+/// Ergebnis des Vergleichs ohne Paket-Download
+pub struct Quick {
+    pub manifest: Manifest,
+    /// Mindestens ein Paket wurde nur nach dem Katalog beurteilt.
+    pub estimated: bool,
+    /// ID und Name von Paketen, zu denen der Katalog keine Angaben hat
+    pub unchecked: Vec<(String, String)>,
+}
+
+impl Quick {
+    pub fn is_complete(&self) -> bool {
+        !self.estimated && self.unchecked.is_empty()
+    }
+
+    pub fn notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        if self.estimated {
+            notes.push(t!("Hinweis: verglichen nach dem HP-Katalog, ohne die Pakete zu laden. Zusatzteile von Treibern können fehlen.", "Note: compared using the HP catalog, without downloading the packages. Additional driver components may be missing."));
+        }
+        if !self.unchecked.is_empty() {
+            let list: Vec<String> = self.unchecked.iter().map(|(id, name)| format!("{name} ({id})")).collect();
+            notes.push(t!("Hinweis: nicht beurteilt, weil der Katalog keine Geräte nennt: {}", "Note: not judged, because the catalog lists no devices: {}", list.join(", ")));
+        }
+        notes
     }
 }
 
@@ -216,7 +262,37 @@ impl<'a> OnlineSource<'a> {
         Ok(store)
     }
 
-    /// Für `scan`: Angaben zu allen passenden Paketen, geladen werden nur unbekannte.
+    /// Für `scan` und `--select`: Vergleich ohne Paket-Download. Bekannte Pakete kommen genau
+    /// aus dem Cache, alle anderen nach den Angaben im Katalog.
+    pub fn quick_overview(&mut self, devices: &[Device], log: &mut dyn FnMut(&str)) -> Result<Quick, AppError> {
+        self.load_catalog(log)?;
+        let mut quick = Quick {
+            manifest: Manifest::new(&self.sys.platform_id, &self.sys.os),
+            estimated: false,
+            unchecked: Vec::new(),
+        };
+        for p in self.matching(devices) {
+            if let Some(known) = p.sha256.as_deref().and_then(|sha| self.cache.drivers(sha)) {
+                let entries = known.iter().cloned();
+                quick.manifest.drivers.extend(entries.map(|d| DriverEntry { release_type: p.release_type.clone(), ..d }));
+            } else if p.drivers.is_empty() {
+                quick.unchecked.push((p.id, p.name));
+            } else {
+                quick.estimated = true;
+                quick.manifest.drivers.extend(p.drivers.into_iter().map(|info| DriverEntry {
+                    package_id: p.id.clone(),
+                    package_name: p.name.clone(),
+                    release_type: p.release_type.clone(),
+                    // Der Katalog nennt keine INF-Datei. Installiert wird hieraus nie.
+                    inf: String::new(),
+                    info,
+                }));
+            }
+        }
+        Ok(quick)
+    }
+
+    /// Für `scan --full`: Angaben zu allen passenden Paketen, geladen werden nur unbekannte.
     pub fn overview(&mut self, devices: &[Device], log: &mut dyn FnMut(&str)) -> Result<Store, AppError> {
         self.load_catalog(log)?;
         let matching = self.matching(devices);
@@ -331,10 +407,12 @@ pub fn install(
 
         let mut changed = false;
         for (c, inf) in ready {
-            let result = if expired(Some(deadline)) { Err(too_late()) } else { host.add_driver(&inf) };
-            let r = match result {
-                Ok(r) => map_pnputil(r),
-                Err(e) => DriverResult::Failed(format!("{e:#}")),
+            let r = if expired(Some(deadline)) {
+                DriverResult::Failed(too_late().to_string())
+            } else if host.would_ask(&inf) {
+                DriverResult::Skipped(t!("Windows würde nachfragen, weil ihn nicht Microsoft, sondern nur der Hersteller signiert hat", "Windows would ask for confirmation, because it is signed by the manufacturer only and not by Microsoft"))
+            } else {
+                host.add_driver(&inf).map_or_else(|e| DriverResult::Failed(format!("{e:#}")), map_pnputil)
             };
             changed |= matches!(r, DriverResult::Installed | DriverResult::InstalledRebootRequired);
             rep.driver(c.driver, &r);

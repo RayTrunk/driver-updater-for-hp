@@ -42,11 +42,16 @@ Nr  Stand     Treiber                        Installiert  Verfügbar   Wichtigke
 Welche installieren? (z. B. 1,3 oder alle, Eingabetaste = abbrechen): 1,2
 ```
 
-`scan` muss Pakete beim ersten Mal laden, um die Treiberversionen zu lesen, und löscht sie danach.
-Auf einem Pro Mini 400 G9 waren das rund 1,2 GB. Willst du ohnehin installieren, nimm gleich
-`install` oder `install --select`, sonst werden die Pakete zweimal geladen.
+`scan` vergleicht die Treiber mit den Angaben im HP-Katalog und lädt dafür keine Pakete. Die Tabelle
+von `--select` entsteht genauso, geladen wird nur deine Auswahl. Zusatzteile wie
+Audio-Erweiterungen stehen nicht immer im Katalog. Nennt er zu einem Paket gar keine Geräte, sagt
+`scan` das dazu.
 
-`scan` und `install` merken sich in `C:\Windows\drivercli\cache.json`, welche Pakete schon
+`scan --full` öffnet stattdessen alle passenden Pakete. Das ist genauer, lädt beim ersten Mal aber
+viel (auf einem Pro Mini 400 G9 rund 1,2 GB) und braucht Adminrechte. `install` arbeitet immer so
+genau.
+
+`scan --full` und `install` merken sich in `C:\Windows\drivercli\cache.json`, welche Pakete schon
 geprüft sind. Ist alles aktuell, laden weitere Läufe nur den HP-Katalog. Neu geladen
 wird, sobald HP ein Paket ändert oder sich ein betroffenes Gerät oder dessen Treiber
 ändert. `install --recheck` prüft alles neu. Treiber, über die Windows bei `install` schon
@@ -107,6 +112,7 @@ drivercli.exe scan --json C:\Windows\Logs\drivercli\scan.json
 
 `scan` installiert nichts und eignet sich zur Auswertung: Code 0 heißt aktuell,
 Code 10 heißt, dass Treiber fehlen oder veraltet sind. Im JSON stehen auch PC-Name und BIOS-Version.
+`complete` ist dort `false`, wenn nur nach dem Katalog verglichen wurde.
 
 Ohne `--source` lädt jeder Client direkt von HP. Mit `--source` nimmt er
 vorbereitete Treiber und braucht kein Internet.
@@ -225,8 +231,9 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 
 ## Getestet mit
 
-Bisher lief das Tool auf drei HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`) unter Windows 11
-25H2. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
+Bisher lief das Tool auf vier HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`), drei davon mit
+Windows 11 25H2 und einer mit 24H2. Dort hat `scan` ohne Paket-Download dieselben 9 veralteten Pakete
+gefunden wie `scan --full` mit 1,2 GB Download. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
 und das BIOS-Update von 02.21.00 auf 02.24.01 war erfolgreich, allerdings ohne BitLocker.
 
 Noch nicht ausprobiert:
@@ -266,6 +273,9 @@ Sicherheitsprobleme bitte [vertraulich melden](SECURITY.md), nicht als öffentli
 
 - `install` ändert weder BIOS noch Firmware und installiert keine HP-Zusatzprogramme
 - Pakete ohne INF-Treiber werden ausgelassen
+- Treiber, die nur der Hersteller und nicht Microsoft signiert hat, lässt `install` aus, wenn Windows
+  dem Herausgeber noch nicht vertraut. Sonst würde Windows mit einem Fenster nachfragen. Im Log steht
+  dann „ausgelassen“, der Exitcode ändert sich dadurch nicht
 - nur Windows 10 und 11 auf x64
 - Der HP-Katalog ist keine zugesicherte Schnittstelle, HP kann ihn ändern.
   Aufbau und geprüftes Verhalten: [docs/hp-katalog.md](docs/hp-katalog.md)

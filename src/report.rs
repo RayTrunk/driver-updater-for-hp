@@ -95,6 +95,7 @@ pub fn write_scan_json(
     catalog_os: Option<&OsId>,
     candidates: &[Candidate],
     failures: &[(String, String)],
+    complete: bool,
     exit_code: i32,
 ) -> anyhow::Result<()> {
     let drivers: Vec<ScanLine> = candidates
@@ -119,6 +120,7 @@ pub fn write_scan_json(
         failures.iter().map(|(id, m)| serde_json::json!({ "package_id": id, "message": m })).collect();
     let summary = serde_json::json!({
         "exit_code": exit_code,
+        "complete": complete,
         "updates_available": candidates.iter().any(|c| c.reason != Reason::Unclear),
         "computer_name": sys.computer_name,
         "bios_version": sys.bios_version,
@@ -211,6 +213,7 @@ impl Report {
                 ("installed_reboot_required", t!("installiert, Neustart nötig", "installed, restart required"), String::new())
             }
             DriverResult::NotNeeded => ("not_needed", t!("nicht nötig", "not needed"), String::new()),
+            DriverResult::Skipped(m) => ("skipped", t!("ausgelassen", "skipped"), m.clone()),
             DriverResult::Failed(m) => ("failed", t!("FEHLER", "ERROR"), m.clone()),
         };
         let separator = if message.is_empty() { "" } else { ": " };
@@ -220,8 +223,12 @@ impl Report {
 
     pub fn finish(&mut self, sys: Option<&SystemInfo>, exit_code: i32) {
         let count = |r: &str| self.drivers.iter().filter(|d| d.result.starts_with(r)).count();
+        let skipped = match count("skipped") {
+            0 => String::new(),
+            n => t!("{n} ausgelassen, ", "{n} skipped, "),
+        };
         let text = t!(
-            "Fertig: {} installiert, {} nicht nötig, {} Fehler{}. Exitcode {exit_code}", "Done: {} installed, {} not needed, {} errors{}. Exit code {exit_code}",
+            "Fertig: {} installiert, {} nicht nötig, {skipped}{} Fehler{}. Exitcode {exit_code}", "Done: {} installed, {} not needed, {skipped}{} errors{}. Exit code {exit_code}",
             count("installed"),
             count("not_needed"),
             count("failed"),

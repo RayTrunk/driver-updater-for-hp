@@ -12,6 +12,8 @@ pub enum DriverResult {
     InstalledRebootRequired,
     /// Kein passendes Gerät, oder der vorhandene Treiber ist besser.
     NotNeeded,
+    /// Nicht versucht, mit Grund. Kein Fehler.
+    Skipped(String),
     Failed(String),
 }
 

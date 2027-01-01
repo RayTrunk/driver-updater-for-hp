@@ -10,16 +10,28 @@
     <Device>
       <DeviceId>ACPI\TEST0002</DeviceId>
       <HardwareId></HardwareId>
+      <ClassName>System</ClassName>
+      <DriverProvider>Example</DriverProvider>
+      <DriverDate>03/15/2026</DriverDate>
+      <DriverVersion>2.2.0.10</DriverVersion>
       <Solutions><UpdateInfo IdRef="sp900007" /></Solutions>
     </Device>
     <Device>
       <DeviceId>ACPI\TEST0003</DeviceId>
       <HardwareId></HardwareId>
+      <ClassName>System</ClassName>
+      <DriverProvider>EXAMPLE</DriverProvider>
+      <DriverDate>03/15/2026</DriverDate>
+      <DriverVersion>2.2.0.10</DriverVersion>
       <Solutions><UpdateInfo IdRef="sp900007" /></Solutions>
     </Device>
     <Device>
       <DeviceId>PCI\VEN_0000&amp;DEV_0001</DeviceId>
       <HardwareId></HardwareId>
+      <ClassName>System</ClassName>
+      <DriverProvider>Example</DriverProvider>
+      <DriverDate></DriverDate>
+      <DriverVersion></DriverVersion>
       <Solutions><UpdateInfo IdRef="sp900006" /></Solutions>
     </Device>
     <Device>

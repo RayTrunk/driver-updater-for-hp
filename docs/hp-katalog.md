@@ -123,3 +123,13 @@ Für `8ac9` nannte er am 01.01.2027 dieselben Treiberpakete mit denselben Prüfs
 Katalog, außer `sp156886`. `softpaqDrivers` enthält je Gerät Klasse, Hersteller, Datum und Version
 des Treibers. `releaseType` im Katalog und im Dienst stimmt überein, kritische Treiber gab es bei
 `8ac9` und `8b41` keine.
+
+## Treiberstände im Katalog
+
+Geprüft am 01.01.2027 mit 26 entpackten Paketen für `8b41`: Von 1946 Angaben (Geräte-ID, Hersteller,
+Datum, Version) stimmen 1942 genau mit einer INF-Datei des Pakets überein. Bei den übrigen 4 steht die
+ID so nicht in der INF. 59-mal nennt der Katalog eine andere Geräteklasse als die INF, etwa `USB`
+statt `Camera`. Erweiterungen waren immer als solche erkennbar.
+
+In 110 Katalogen hatten 2226 von 2364 Treiberpaketen solche Angaben. Den übrigen 138 waren gar keine
+Geräte zugeordnet. Erweiterungen und Software-Komponenten sind nur zum Teil enthalten.

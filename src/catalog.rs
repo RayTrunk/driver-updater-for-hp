@@ -1,5 +1,6 @@
 //! HP-Katalog: siehe docs/hp-katalog.md.
 
+use crate::inf::{InfInfo, parse_date, parse_version};
 use crate::outcome::AppError;
 use crate::package::{HttpError, get_to_file, verify_hp_signature};
 use crate::service;
@@ -32,10 +33,56 @@ pub struct CatalogPackage {
     pub size: u64,
     /// Großbuchstaben. Leer heißt: Der Katalog nennt keine Geräte.
     pub hardware_ids: Vec<String>,
+    /// Treiberstände laut Katalog, ohne das Paket zu öffnen. Erweiterungen und
+    /// Software-Komponenten fehlen meist.
+    pub drivers: Vec<InfInfo>,
     /// Stiller Aufruf laut HP
     pub silent_install: String,
     /// Nur bei BIOS-Paketen
     pub bios: Option<BiosDetail>,
+}
+
+/// Ein Treiber, wie ihn Katalog und HP-Dienst beschreiben
+pub struct ListedDriver<'a> {
+    pub class: &'a str,
+    pub provider: &'a str,
+    /// MM/TT/JJJJ
+    pub date: &'a str,
+    pub version: &'a str,
+}
+
+/// Fasst Geräte mit gleichem Treiberstand zusammen. Unlesbare Angaben zählen nicht.
+pub fn add_listed(drivers: &mut Vec<InfInfo>, listed: &ListedDriver, ids: &[String]) {
+    let version = Some(listed.version.trim()).filter(|v| !v.is_empty()).and_then(parse_version);
+    let (Some(date), Some(version)) = (parse_date(listed.date), version) else { return };
+    let (class, provider) = (listed.class.trim(), listed.provider.trim());
+    let same = |d: &InfInfo| {
+        // HP schreibt denselben Hersteller mal „Intel“, mal „INTEL“.
+        d.version == version
+            && d.date == date
+            && d.provider.eq_ignore_ascii_case(provider)
+            && d.class.eq_ignore_ascii_case(class)
+    };
+    let index = match drivers.iter().position(same) {
+        Some(index) => index,
+        None => {
+            drivers.push(InfInfo {
+                class: class.into(),
+                class_guid: String::new(),
+                provider: provider.into(),
+                date,
+                version,
+                hardware_ids: Vec::new(),
+            });
+            drivers.len() - 1
+        }
+    };
+    let entry = &mut drivers[index];
+    for id in ids {
+        if !entry.hardware_ids.contains(id) {
+            entry.hardware_ids.push(id.clone());
+        }
+    }
 }
 
 fn child<'a>(node: Node<'a, 'a>, name: &str) -> Option<Node<'a, 'a>> {
@@ -59,14 +106,26 @@ pub fn parse_catalog(xml: &str) -> anyhow::Result<Vec<CatalogPackage>> {
     let root = root(&doc)?;
 
     let mut ids: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut drivers: HashMap<&str, Vec<InfInfo>> = HashMap::new();
     let devices = child(root, "Devices").into_iter().flat_map(|d| d.children());
     for device in devices.filter(|d| d.has_tag_name("Device")) {
         let Some(solutions) = child(device, "Solutions") else { continue };
         for package in solutions.children().filter_map(|u| u.attribute("IdRef")) {
             let list = ids.entry(package).or_default();
-            for id in [text(device, "DeviceId"), text(device, "HardwareId")] {
-                let id = id.to_uppercase();
-                if !id.is_empty() && !list.contains(&id) {
+            let own: Vec<String> = [text(device, "DeviceId"), text(device, "HardwareId")]
+                .iter()
+                .map(|id| id.to_uppercase())
+                .filter(|id| !id.is_empty())
+                .collect();
+            let listed = ListedDriver {
+                class: text(device, "ClassName"),
+                provider: text(device, "DriverProvider"),
+                date: text(device, "DriverDate"),
+                version: text(device, "DriverVersion"),
+            };
+            add_listed(drivers.entry(package).or_default(), &listed, &own);
+            for id in own {
+                if !list.contains(&id) {
                     list.push(id);
                 }
             }
@@ -91,6 +150,7 @@ pub fn parse_catalog(xml: &str) -> anyhow::Result<Vec<CatalogPackage>> {
                 sha256: (!sha256.is_empty()).then(|| sha256.to_uppercase()),
                 size: text(u, "Size").parse().unwrap_or(0),
                 hardware_ids: ids.remove(id).unwrap_or_default(),
+                drivers: drivers.remove(id).unwrap_or_default(),
                 silent_install: text(u, "SilentInstall").into(),
                 bios: child(u, "DetailFileInformation").and_then(|d| child(d, "BiosDetail")).map(|b| BiosDetail {
                     family: text(b, "BiosFamily").into(),

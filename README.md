@@ -41,11 +41,16 @@ No  Status    Driver                         Installed    Available   Importance
 Install which ones? (e.g. 1,3 or all, Enter = cancel): 1,2
 ```
 
-The first `scan` has to download packages to read the driver versions and deletes them afterwards.
-On a Pro Mini 400 G9 that was about 1.2 GB. If you want to install anyway, go straight to `install`
-or `install --select`, otherwise the packages are downloaded twice.
+`scan` compares the drivers with the data in HP's catalog and downloads no packages for that. The
+table of `--select` is made the same way, only your selection is downloaded. Additional components
+such as audio extensions are not always in the catalog. If it lists no devices at all for a package,
+`scan` says so.
 
-`scan` and `install` remember in `C:\Windows\drivercli\cache.json` which packages have been
+`scan --full` opens all matching packages instead. This is more precise, but it downloads a lot the
+first time (about 1.2 GB on a Pro Mini 400 G9) and needs administrator rights. `install` always works
+this precisely.
+
+`scan --full` and `install` remember in `C:\Windows\drivercli\cache.json` which packages have been
 checked. If everything is up to date, later runs only download the HP catalog. A package is
 downloaded again when HP changes it or when an affected device or its driver changes.
 `install --recheck` checks everything again. Drivers that Windows already decided on during
@@ -104,6 +109,7 @@ drivercli.exe scan --json C:\Windows\Logs\drivercli\scan.json
 
 `scan` installs nothing and is suitable for reporting: code 0 means up to date, code 10 means
 that drivers are missing or outdated. The JSON also contains the computer name and BIOS version.
+`complete` is `false` there if only the catalog was used for the comparison.
 
 Without `--source` every client downloads directly from HP. With `--source` it uses prepared
 drivers and needs no internet access.
@@ -220,8 +226,9 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-So far the tool has run on three HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`) with Windows 11
-25H2. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
+So far the tool has run on four HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`), three of them with
+Windows 11 25H2 and one with 24H2. On the latter, `scan` found the same 9 outdated packages without
+downloading any as `scan --full` did with a download of 1.2 GB. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
 the BIOS update from 02.21.00 to 02.24.01 was successful, although without BitLocker.
 
 Not tried yet:
@@ -260,6 +267,9 @@ Please report security problems [privately](SECURITY.md) instead of opening a pu
 
 - `install` changes neither BIOS nor firmware and installs no additional HP programs
 - packages without INF drivers are skipped
+- `install` skips drivers that are signed by the manufacturer only and not by Microsoft, if Windows does
+  not trust that publisher yet. Otherwise Windows would open a window and ask. The log then says
+  "skipped", and the exit code does not change because of it
 - only Windows 10 and 11 on x64
 - The HP catalog is not a guaranteed interface, HP may change it. Structure and verified
   behaviour (German): [docs/hp-katalog.md](docs/hp-katalog.md)

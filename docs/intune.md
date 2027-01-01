@@ -39,9 +39,8 @@ because `drivercli` should run as SYSTEM.
 Because Intune does not count exit code 2 as an issue, look at the output column as well. You can
 export the results of all devices as a CSV file.
 
-The first scan downloads every SoftPaq that matches the device to read the driver versions. On an HP
-Pro Mini 400 G9 that was about 1.2 GB. Later scans only download the catalog and packages that have
-changed. Start with a small group and once a day at most.
+The scan compares the drivers with HP's catalog and does not download any SoftPaqs. Additional driver
+components may be missing from the result. Start with a small group and once a day at most.
 
 ## 3. Install the drivers
 

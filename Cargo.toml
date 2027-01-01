@@ -1,6 +1,6 @@
 [package]
 name = "drivercli"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 authors = ["Rainer Trunk"]
 license = "MIT"
@@ -24,7 +24,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.27"
 time = { version = "0.3.55", features = ["formatting"] }
 ureq = { version = "3.6.1", default-features = false, features = ["native-tls"] }
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_UI_Shell", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Rpc", "Win32_System_Variant", "Win32_System_Wmi", "Win32_Globalization", "Win32_System_Console", "Win32_System_RemoteDesktop"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Security_WinTrust", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_UI_Shell", "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_Properties", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_System_Diagnostics_Debug", "Win32_System_Diagnostics_ToolHelp", "Win32_System_SystemInformation", "Win32_System_Power", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Rpc", "Win32_System_Variant", "Win32_System_Wmi", "Win32_Globalization", "Win32_System_Console", "Win32_System_RemoteDesktop"] }
 
 [build-dependencies]
 winresource = "0.1.34"

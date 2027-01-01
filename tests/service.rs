@@ -13,7 +13,7 @@ fn antwort(major: u8, url: &str) -> Vec<u8> {
           {{"softpaqId":900002,"title":"Example BIOS","version":null,"categoryName":"BIOS - System Firmware",
             "softpaqSha256":null,"releaseType":null,"softpaqBinarySize":null,
             "downloadUrl":"https://ftp.hp.com/pub/b.exe","devices":null}}],
-        "softpaqDrivers":[{{"softpaqId":900001,"drivers":[{{"deviceId":"pci\\ven_1&dev_3"}},{{"deviceId":null}}]}},
+        "softpaqDrivers":[{{"softpaqId":900001,"drivers":[{{"deviceId":"pci\\ven_1&dev_3","class":"Net","provider":"Intel","driverDate":"03/15/2026","driverVersion":"1.2.3.4"}},{{"deviceId":null}}]}},
           {{"softpaqId":900002,"drivers":null}}]}}"#
     )
     .into_bytes()
@@ -33,6 +33,8 @@ fn antwort_lesen() {
     assert_eq!(t.len(), 1);
     assert_eq!((t[0].id.as_str(), t[0].size, t[0].release_type.as_str()), ("sp900001", 100, "routine"));
     assert_eq!(t[0].sha256.as_deref(), Some("AB12"));
+    assert_eq!((t[0].drivers.len(), t[0].drivers[0].version), (1, [1, 2, 3, 4]));
+    assert_eq!(t[0].drivers[0].hardware_ids, [r"PCI\VEN_1&DEV_3"]);
     assert_eq!(t[0].hardware_ids, [r"PCI\VEN_1&DEV_2", r"PCI\VEN_1&DEV_3"]);
 }
 
