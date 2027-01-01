@@ -6,7 +6,7 @@ use drivercli::install::{Host, LocalSource, OnlineSource, install, map_pnputil};
 use drivercli::manifest::{DriverEntry, FileHash, Manifest, Store, save, store_dir};
 use drivercli::outcome::DriverResult::{self, *};
 use drivercli::package::sha256_file;
-use drivercli::report::{Report, write_scan_json};
+use drivercli::report::{Report, change_text, write_scan_json};
 use drivercli::runner::RunResult;
 use drivercli::select::{Reason, select};
 use drivercli::system::SystemInfo;
@@ -336,7 +336,9 @@ fn auswahl_nach_der_uebersicht() {
     let id = liste[0].package_id.clone();
     quelle.restrict(vec![id.clone(), "sp1".into()]);
     quelle.force = true;
-    let s = quelle.stock(&fehlt, &[], &mut |_| {}).unwrap();
+    let mut log = Vec::new();
+    let s = quelle.stock(&fehlt, &[], &mut |t| log.push(t.to_string())).unwrap();
+    assert!(log.is_empty(), "kein zweiter Download, keine Netzprüfung: {log:?}");
     assert!(s.manifest.drivers.iter().all(|d| d.package_id == id) && !s.manifest.drivers.is_empty());
     assert!(s.base.join(&s.manifest.drivers[0].inf).is_file(), "liegt bereit");
     assert_eq!(s.failures.len(), 1);
@@ -421,6 +423,21 @@ fn scan_json() {
     assert_eq!(zeile("missing")["release_type"], "routine");
     assert_eq!(zeile("outdated")["installed"], "1.0.0.0");
     assert_eq!(zeile("outdated")["available"], "2.0.0.0");
+    assert_eq!(zeile("outdated")["installed_date"], "2020-01-01");
+    assert_eq!(zeile("outdated")["available_date"], "2026-03-15");
+    assert_eq!(zeile("missing")["installed_date"], serde_json::Value::Null);
+}
+
+#[test]
+fn datum_nur_wenn_die_version_nichts_erklaert() {
+    let m = manifest(vec![treiber("a", "Net", "ID1")]);
+    let text = |stand: Stand| change_text(&select(&m, &[geraet("ID1", stand)], &[])[0]);
+    let paar = |a: &str, b: &str| (a.to_string(), b.to_string());
+    assert_eq!(text(Some(("Intel", (2025, 1, 2), [1, 0, 0, 0]))), paar("1.0.0.0", "2.0.0.0"));
+    assert_eq!(text(Some(("Intel", (2025, 1, 2), [2, 0, 0, 0]))), paar("2.0.0.0 (2025-01-02)", "2.0.0.0 (2026-03-15)"));
+    assert_eq!(text(Some(("Intel", (2025, 1, 2), [9, 0, 0, 0]))), paar("9.0.0.0 (2025-01-02)", "2.0.0.0 (2026-03-15)"));
+    assert_eq!(text(None), paar("-", "2.0.0.0"));
+    assert_eq!(text(Some(("Anderer", (2027, 1, 1), [9, 0, 0, 0]))), paar("-", "2.0.0.0"), "Windows entscheidet");
 }
 
 #[test]

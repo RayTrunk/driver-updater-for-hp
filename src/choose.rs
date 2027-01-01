@@ -1,6 +1,6 @@
 //! Auswahl im Terminal für `install --select`.
 
-use crate::report::{release_type_text, version_text};
+use crate::report::{change_text, release_type_text};
 use crate::select::{Candidate, Reason};
 use std::cmp::Reverse;
 use std::io::{IsTerminal, Write};
@@ -18,8 +18,8 @@ pub struct Choice {
     pub package_name: String,
     pub release_type: String,
     pub reason: Reason,
-    pub installed: Option<[u16; 4]>,
-    pub available: [u16; 4],
+    pub installed: String,
+    pub available: String,
 }
 
 /// Ein Eintrag je Paket, dringende zuerst.
@@ -29,13 +29,14 @@ pub fn choices(candidates: &[Candidate]) -> Vec<Choice> {
     sorted.sort_by_key(|c| Reverse(c.reason));
     for c in sorted {
         if list.iter().all(|k| k.package_id != c.driver.package_id) {
+            let (installed, available) = change_text(c);
             list.push(Choice {
                 package_id: c.driver.package_id.clone(),
                 package_name: c.driver.package_name.clone(),
                 release_type: c.driver.release_type.clone(),
                 reason: c.reason,
-                installed: c.installed.as_ref().map(|i| i.version),
-                available: c.driver.info.version,
+                installed,
+                available,
             });
         }
     }
@@ -73,8 +74,8 @@ pub fn table(list: &[Choice]) -> Vec<String> {
             (i + 1).to_string(),
             state,
             shorten(&c.package_name),
-            c.installed.map_or("-".into(), version_text),
-            version_text(c.available),
+            c.installed.clone(),
+            c.available.clone(),
             release_type_text(&c.release_type),
             c.package_id.clone(),
         ]

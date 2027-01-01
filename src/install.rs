@@ -122,13 +122,15 @@ pub struct OnlineSource<'a> {
     pub catalog_os: Option<OsId>,
     loaded: bool,
     only: Option<Vec<String>>,
+    /// `stock` lief schon, seitdem kann ein neuer Netzwerktreiber installiert sein.
+    stocked: bool,
     /// Auch Pakete prüfen, die laut Cache erledigt sind.
     pub force: bool,
 }
 
 impl<'a> OnlineSource<'a> {
     pub fn new(sys: &'a SystemInfo, work: &'a Path, deadline: Option<Instant>, cache: Cache) -> Self {
-        OnlineSource { sys, work, deadline, packages: None, cache, catalog_os: None, loaded: false, only: None, force: false }
+        OnlineSource { sys, work, deadline, packages: None, cache, catalog_os: None, loaded: false, only: None, stocked: false, force: false }
     }
 
     /// Nur diese Pakete. Gilt ab dem nächsten `stock`.
@@ -204,7 +206,8 @@ impl<'a> OnlineSource<'a> {
             log(&t!("{} Pakete schon geprüft, kein Download nötig", "{} packages already checked, no download needed", done.len()));
         }
         let base = store_dir(&self.work.join("hp"), &self.sys.platform_id, &self.sys.os);
-        if !first && needed.iter().any(|p| !base.join(&p.id).exists()) {
+        let later = std::mem::replace(&mut self.stocked, true);
+        if later && needed.iter().any(|p| !base.join(&p.id).exists()) {
             log(&t!("Prüfe Netzwerkverbindung", "Checking network connection"));
             wait_until(NETWORK_WAIT, || reachable("https://ftp.hp.com/"));
         }

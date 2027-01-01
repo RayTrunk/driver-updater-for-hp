@@ -12,7 +12,7 @@ use drivercli::install::{Host, LocalSource, OnlineSource, TOTAL_LIMIT, WindowsHo
 use drivercli::lang;
 use drivercli::manifest::build_store;
 use drivercli::outcome::{AppError, DriverResult, REBOOT_REQUIRED, UPDATES_AVAILABLE, overall_exit_code};
-use drivercli::report::{Report, release_type_text, version_text, write_scan_json};
+use drivercli::report::{Report, change_text, release_type_text, write_scan_json};
 use drivercli::runner::{RunResult, process_exists, run_uninterrupted};
 use drivercli::select::{Reason, select};
 use drivercli::{complain, fail, say, t};
@@ -128,12 +128,12 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
         candidates.into_iter().partition(|c| c.reason == Reason::Unclear);
     println!();
     for c in &open {
-        let installed = c.installed.as_ref().map_or("-".into(), |i| version_text(i.version));
+        let (installed, available) = change_text(c);
         let label = if c.reason == Reason::Missing { t!("FEHLT  ", "MISSING") } else { t!("VERALTET", "OUTDATED") };
         println!("{label:<9} {}", c.device);
         let rating = release_type_text(&c.driver.release_type);
         let rating = if rating.is_empty() { rating } else { format!(", {rating}") };
-        println!("          {installed} -> {} ({}, {}{rating})", version_text(c.driver.info.version), c.driver.package_name, c.driver.package_id);
+        println!("          {installed} -> {available} ({}, {}{rating})", c.driver.package_name, c.driver.package_id);
     }
     if open.is_empty() {
         say!("Keine fehlenden oder veralteten Treiber gefunden.", "No missing or outdated drivers found.");

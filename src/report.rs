@@ -21,6 +21,27 @@ pub fn version_text(v: [u16; 4]) -> String {
     v.map(|n| n.to_string()).join(".")
 }
 
+fn date_text((year, month, day): (u16, u8, u8)) -> String {
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// Installierter und angebotener Stand für die Anzeige. Windows vergleicht zuerst das Datum.
+/// Es steht dabei, wenn die Version allein nicht zeigt, warum der Treiber neuer ist.
+pub fn change_text(c: &Candidate) -> (String, String) {
+    let info = &c.driver.info;
+    let available = version_text(info.version);
+    match &c.installed {
+        // Der vorhandene Treiber ist hier oft ein ganz anderer, seine Version sagt nichts aus.
+        _ if c.reason == Reason::Unclear => ("-".into(), available),
+        None => ("-".into(), available),
+        Some(i) if info.version <= i.version => (
+            format!("{} ({})", version_text(i.version), date_text(i.date)),
+            format!("{available} ({})", date_text(info.date)),
+        ),
+        Some(i) => (version_text(i.version), available),
+    }
+}
+
 /// Wichtigkeit laut HP für die Anzeige, unbekannte Angaben unverändert
 pub fn release_type_text(release_type: &str) -> String {
     match release_type {
@@ -59,7 +80,9 @@ struct ScanLine<'a> {
     device: &'a str,
     status: &'static str,
     installed: Option<String>,
+    installed_date: Option<String>,
     available: String,
+    available_date: String,
     package_id: &'a str,
     package_name: &'a str,
     release_type: Option<&'a str>,
@@ -84,7 +107,9 @@ pub fn write_scan_json(
                 Reason::Unclear => "windows_decides",
             },
             installed: c.installed.as_ref().map(|i| version_text(i.version)),
+            installed_date: c.installed.as_ref().map(|i| date_text(i.date)),
             available: version_text(c.driver.info.version),
+            available_date: date_text(c.driver.info.date),
             package_id: &c.driver.package_id,
             package_name: &c.driver.package_name,
             release_type: Some(c.driver.release_type.as_str()).filter(|r| !r.is_empty()),
