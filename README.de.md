@@ -25,9 +25,26 @@ Konsole als Administrator öffnen:
 drivercli info       Modell, Platform-ID und Windows-Version
 drivercli scan       fehlende und veraltete Treiber anzeigen, nichts installieren
 drivercli install    passende Treiber laden und installieren
+
+drivercli install --select    Treiber in einer Tabelle auswählen
 ```
 
 ![Hilfe von drivercli in der Windows-Konsole, englische Ausgabe](assets/screenshot.png)
+
+Mit `--select` gibst du die Nummern der Treiber ein, die du haben willst:
+
+```text
+Nr  Stand     Treiber                        Installiert  Verfügbar   Wichtigkeit  Paket
+--  --------  -----------------------------  -----------  ----------  -----------  --------
+ 1  veraltet  Intel Bluetooth Driver         24.30.1.1    24.80.0.2   Routine      sp175217
+ 2  veraltet  Intel HID Event Filter Driver  2.2.2.10     2.2.2.17    Routine      sp172138
+
+Welche installieren? (z. B. 1,3 oder alle, Eingabetaste = abbrechen): 1,2
+```
+
+`scan` muss Pakete beim ersten Mal laden, um die Treiberversionen zu lesen, und löscht sie danach.
+Auf einem Pro Mini 400 G9 waren das rund 1,2 GB. Willst du ohnehin installieren, nimm gleich
+`install` oder `install --select`, sonst werden die Pakete zweimal geladen.
 
 `scan` und `install` merken sich in `C:\Windows\drivercli\cache.json`, welche Pakete schon
 geprüft sind. Ist alles aktuell, laden weitere Läufe nur den HP-Katalog. Neu geladen
@@ -177,6 +194,8 @@ mit Code 2. Ohne Eingabe bricht es nach 10 Minuten ab.
 `scan` und `--select` zeigen zu jedem Paket die Wichtigkeit laut HP. In den Katalogen, die ich
 angesehen habe, stand bei keinem Treiber „kritisch“, deshalb gibt es dafür keinen Filter.
 
+Ein Proxy lässt sich über die Umgebungsvariable `HTTPS_PROXY` angeben.
+
 ## Wenn HP für die Windows-Version nichts anbietet
 
 Viele ältere Modelle haben bei HP keinen Katalog für das neueste Windows. Dann nimmt `drivercli` den
@@ -187,8 +206,6 @@ Ist der Katalog nicht erreichbar oder fehlt das Modell darin, fragen `scan`, `in
 den neuen Dienst, den auch HPs PowerShell-Modul CMSL benutzt. Dessen Antwort ist nicht signiert,
 deshalb gelten dieselben Regeln wie sonst: Jedes Paket muss von `ftp.hp.com` kommen, zur Prüfsumme
 passen und von HP signiert sein. Für BIOS-Updates wird dieser Dienst nie benutzt.
-
-Ein Proxy lässt sich über die Umgebungsvariable `HTTPS_PROXY` angeben.
 
 ## Exitcodes
 
@@ -208,21 +225,29 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 
 ## Getestet mit
 
-Bisher lief das Tool nur auf zwei HP Pro Mini 400 G9 (Platform-ID `8AC9`) unter Windows 11 25H2.
-Die Treiberinstallation hat auf beiden funktioniert, das BIOS-Update von 02.22.01 auf 02.24.01 auf
-einem davon. Der BIOS-Teil wurde danach geändert und lief seitdem nicht erneut auf Hardware.
-Andere Modelle nutzen dasselbe Katalogformat, ausprobiert habe ich sie aber nicht. Als SYSTEM
-lief es über eine geplante Aufgabe, dabei gab es aber keine neuen Treiber mehr zu installieren. Das
-BIOS-Update mit aktivem BitLocker ist noch ungetestet. Rückmeldungen zu
-anderen Modellen sind als Issue willkommen.
+Bisher lief das Tool auf drei HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`) unter Windows 11
+25H2. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
+und das BIOS-Update von 02.21.00 auf 02.24.01 war erfolgreich, allerdings ohne BitLocker.
+
+Noch nicht ausprobiert:
+
+- andere Modelle, sie nutzen aber dasselbe Katalogformat
+- der Rückfall auf ältere Kataloge auf einem PC, der ihn braucht (gegen HPs Server getestet)
+- das BIOS-Update mit aktivem BitLocker
+- eine Neuinstallation als SYSTEM. Ein Lauf über eine geplante Aufgabe ging, dabei gab es aber keine
+  neuen Treiber zu installieren
+
+Rückmeldungen zu anderen Modellen sind als Issue willkommen. Entferne vorher den PC-Namen aus
+JSON-Dateien.
 
 ## Sicherheit
 
 `drivercli` braucht Adminrechte. Deshalb steht hier, was es damit macht.
 
 Treiberkatalog und SoftPaqs kommen per HTTPS von HP. Der Katalog muss gültig von HP signiert sein.
-Jedes SoftPaq muss zur SHA-256-Summe in diesem Katalog passen und ebenfalls von HP signiert sein,
-sonst wird es nicht geöffnet. Die Treiber installiert dann Windows selbst über `pnputil`, mit den
+Nur wenn er für Treiber nicht verfügbar ist, nimmt das Tool die unsignierten Angaben aus HPs neuem
+Dienst. Jedes SoftPaq muss in beiden Fällen zur angegebenen SHA-256-Summe passen und von HP signiert
+sein, sonst wird es nicht geöffnet. Die Treiber installiert dann Windows selbst über `pnputil`, mit den
 üblichen Regeln für Treibersignaturen.
 
 Entpackt wird in einen Ordner, auf den nur Administratoren und SYSTEM Zugriff haben. Danach wird er

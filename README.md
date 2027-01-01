@@ -24,9 +24,26 @@ Open a console as administrator:
 drivercli info       model, platform ID and Windows version
 drivercli scan       show missing and outdated drivers, install nothing
 drivercli install    download and install matching drivers
+
+drivercli install --select    choose drivers from a table
 ```
 
 ![drivercli help output in a Windows console](assets/screenshot.png)
+
+With `--select` you enter the numbers of the drivers you want:
+
+```text
+No  Status    Driver                         Installed    Available   Importance   Package
+--  --------  -----------------------------  -----------  ----------  -----------  --------
+ 1  outdated  Intel Bluetooth Driver         24.30.1.1    24.80.0.2   routine      sp175217
+ 2  outdated  Intel HID Event Filter Driver  2.2.2.10     2.2.2.17    routine      sp172138
+
+Install which ones? (e.g. 1,3 or all, Enter = cancel): 1,2
+```
+
+The first `scan` has to download packages to read the driver versions and deletes them afterwards.
+On a Pro Mini 400 G9 that was about 1.2 GB. If you want to install anyway, go straight to `install`
+or `install --select`, otherwise the packages are downloaded twice.
 
 `scan` and `install` remember in `C:\Windows\drivercli\cache.json` which packages have been
 checked. If everything is up to date, later runs only download the HP catalog. A package is
@@ -40,8 +57,8 @@ package, `drivercli` skips it with a clear message, ends with code 1 and tries a
 `install` deletes the downloaded packages when it finishes. Leftovers of an aborted run are
 removed by the next one.
 
-`install` asks no questions (except with `--select`) and does not restart the computer. Screen and network may drop out
-briefly while it runs. After two hours `install` starts no further drivers and ends with code 1.
+`install` asks no questions (except with `--select`) and does not restart the computer. Screen and
+network may drop out briefly while it runs. After two hours `install` starts no further drivers and ends with code 1.
 
 ## Language
 
@@ -172,6 +189,8 @@ immediately with code 2. Without input it stops after 10 minutes.
 `scan` and `--select` show how important HP rates each package. In the catalogs I looked at, no
 driver was rated "critical", so there is no filter for it.
 
+A proxy can be set through the environment variable `HTTPS_PROXY`.
+
 ## If HP has nothing for the Windows version
 
 Many older models have no HP catalog for the latest Windows. `drivercli` then uses the one for the
@@ -182,8 +201,6 @@ If the catalog cannot be reached or does not contain the model, `scan`, `install
 new service that HP's PowerShell module CMSL uses as well. Its answer is not signed, so the usual
 rules apply: every package must come from `ftp.hp.com`, match the checksum and be signed by HP. This
 service is never used for BIOS updates.
-
-A proxy can be set through the environment variable `HTTPS_PROXY`.
 
 ## Exit codes
 
@@ -203,21 +220,28 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-So far, the tool has only been tested on two HP Pro Mini 400 G9 (platform ID `8AC9`) with
-Windows 11 25H2. Driver installation worked on both, the BIOS update from 02.22.01 to 02.24.01 on
-one of them. The BIOS part has been changed since then and has not been run on hardware again.
-Other models use the same catalog format, but I have not tried them. It also ran
-as SYSTEM from a scheduled task, but there were no new drivers left to install in that test. The
-BIOS update with active BitLocker is untested. Reports about other models are
-welcome as an issue.
+So far the tool has run on three HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`) with Windows 11
+25H2. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
+the BIOS update from 02.21.00 to 02.24.01 was successful, although without BitLocker.
+
+Not tried yet:
+
+- other models, but they use the same catalog format
+- the fallback to older catalogs on a PC that needs it (tested against HP's servers)
+- the BIOS update with BitLocker turned on
+- a fresh installation as SYSTEM. A run from a scheduled task worked, but there were no new drivers
+  to install
+
+Feedback on other models is welcome as an issue. Please remove the computer name from JSON files first.
 
 ## Security
 
 `drivercli` needs administrator rights, so here is what it does with them.
 
 The driver catalog and the SoftPaqs come from HP over HTTPS. The catalog must carry a valid
-signature from HP. Each SoftPaq must match the SHA-256 value in that catalog and be signed by HP as
-well, otherwise it is not opened. The drivers are then installed by Windows itself through
+signature from HP. Only if it is not available for drivers does the tool use the unsigned data from
+HP's new service. In both cases each SoftPaq must match the given SHA-256 value and be signed by HP,
+otherwise it is not opened. The drivers are then installed by Windows itself through
 `pnputil`, which applies its usual driver signature rules.
 
 Files are unpacked in a folder that only administrators and SYSTEM can access, and deleted
