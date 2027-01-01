@@ -15,8 +15,6 @@ einen eigenen Befehl.
 > sagen, für welche Geräte das Tool gedacht ist. Nutzung auf eigene Gefahr, besonders beim
 > BIOS-Update.
 
-![drivercli scan und firmware auf einem HP Pro Mini 400 G9, englische Ausgabe](assets/screenshot-scan.png)
-
 ## Von Hand
 
 Konsole als Administrator öffnen:
@@ -28,8 +26,6 @@ drivercli install    passende Treiber laden und installieren
 
 drivercli install --select    Treiber in einer Tabelle auswählen
 ```
-
-![Hilfe von drivercli in der Windows-Konsole, englische Ausgabe](assets/screenshot.png)
 
 Mit `--select` gibst du die Nummern der Treiber ein, die du haben willst:
 
@@ -231,17 +227,21 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 
 ## Getestet mit
 
-Bisher lief das Tool auf fünf HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`), vier davon mit
-Windows 11 25H2 und einer mit 24H2. Dort hat `scan` ohne Paket-Download dieselben 9 veralteten Pakete
-gefunden wie `scan --full` mit 1,2 GB Download, und `install` hat 30 Treiber ohne Fehler installiert. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
-und das BIOS-Update von 02.21.00 auf 02.24.01 war erfolgreich, allerdings ohne BitLocker.
+Bisher lief das Tool auf fünf HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`) unter Windows 11.
+
+| Version | Windows | Ergebnis |
+|---|---|---|
+| 0.7.0 | 24H2 | `scan` fand dieselben 9 veralteten Pakete wie `scan --full`, `install` hat danach 30 Treiber ohne Fehler installiert |
+| 0.7.0 | 25H2 | `install` hat 26 Treiber ohne Fehler installiert |
+| 0.6.0 | 25H2 | `install --select` hat 28 Treiber ohne Fehler installiert |
+| 0.6.0 | 25H2 | BIOS-Update von 02.21.00 auf 02.24.01, ohne BitLocker |
 
 Noch nicht ausprobiert:
 
 - andere Modelle, sie nutzen aber dasselbe Katalogformat
 - der Rückfall auf ältere Kataloge auf einem PC, der ihn braucht (gegen HPs Server getestet)
 - das BIOS-Update mit aktivem BitLocker
-- eine Neuinstallation als SYSTEM. Ein Lauf über eine geplante Aufgabe ging, dabei gab es aber keine
+- Treiber als SYSTEM installieren. Ein Lauf über eine geplante Aufgabe ging, dabei gab es aber keine
   neuen Treiber zu installieren
 
 Rückmeldungen zu anderen Modellen sind als Issue willkommen. Entferne vorher den PC-Namen aus
@@ -258,8 +258,8 @@ sein, sonst wird es nicht geöffnet. Die Treiber installiert dann Windows selbst
 üblichen Regeln für Treibersignaturen.
 
 Entpackt wird in einen Ordner, auf den nur Administratoren und SYSTEM Zugriff haben. Danach wird er
-gelöscht. Es gibt keine Telemetrie, siehe [Datenschutz](PRIVACY.de.md). Das Tool spricht nur mit HP und bei `drivercli update` mit
-GitHub. Ins BIOS schreibt es nur mit `firmware --flash-bios`.
+gelöscht. Es gibt keine Telemetrie, siehe [Datenschutz](PRIVACY.de.md). Das Tool spricht nur mit HP
+und bei `drivercli update` mit GitHub. Ins BIOS schreibt es nur mit `firmware --flash-bios`.
 
 Auch die Grenzen solltest du kennen. Die EXE hat kein Windows-Zertifikat, und es gab keine professionelle
 Sicherheitsprüfung. Der Code entstand mit viel Hilfe einer KI und wurde auch mit KI geprüft. Ob ein

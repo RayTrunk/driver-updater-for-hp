@@ -14,8 +14,6 @@ that updates the BIOS.
 > does it provide support. HP is a trademark of HP Inc. and is mentioned here only to say which
 > devices the tool is made for. Use it at your own risk, especially the BIOS update.
 
-![drivercli scan and firmware on an HP Pro Mini 400 G9](assets/screenshot-scan.png)
-
 ## By hand
 
 Open a console as administrator:
@@ -27,8 +25,6 @@ drivercli install    download and install matching drivers
 
 drivercli install --select    choose drivers from a table
 ```
-
-![drivercli help output in a Windows console](assets/screenshot.png)
 
 With `--select` you enter the numbers of the drivers you want:
 
@@ -63,7 +59,8 @@ package, `drivercli` skips it with a clear message, ends with code 1 and tries a
 removed by the next one.
 
 `install` asks no questions (except with `--select`) and does not restart the computer. Screen and
-network may drop out briefly while it runs. After two hours `install` starts no further drivers and ends with code 1.
+network may drop out briefly while it runs. After two hours `install` starts no further drivers and
+ends with code 1.
 
 ## Language
 
@@ -80,9 +77,10 @@ drivercli update              check GitHub for a new version, change nothing (co
 drivercli update --install    download it, verify it and replace this EXE
 ```
 
-`drivercli` never updates itself on its own. The new file is only put in place if
-it carries a valid signature from the publisher, its SHA-256 checksum matches and it reports the
-expected version. Otherwise the old file stays. The previous version remains next to it as `drivercli.exe.old` until the next start.
+`drivercli` never updates itself on its own. The new file is only put in place if it carries a valid
+signature from the publisher, its SHA-256 checksum matches and it reports the expected version.
+Otherwise the old file stays. The previous version remains next to it as `drivercli.exe.old` until
+the next start.
 
 Every release contains `drivercli.exe.sha256`. To check a download by hand, compare it with:
 
@@ -226,18 +224,21 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-So far the tool has run on five HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`), four of them with
-Windows 11 25H2 and one with 24H2. On the latter, `scan` found the same 9 outdated packages without
-downloading any as `scan --full` did with a download of 1.2 GB. A full
-run of `install` with 0.7.0 installed 30 drivers there without errors. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
-the BIOS update from 02.21.00 to 02.24.01 was successful, although without BitLocker.
+So far the tool has run on five HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`) with Windows 11.
+
+| Version | Windows | Result |
+|---|---|---|
+| 0.7.0 | 24H2 | `scan` found the same 9 outdated packages as `scan --full`, `install` then installed 30 drivers without errors |
+| 0.7.0 | 25H2 | `install` installed 26 drivers without errors |
+| 0.6.0 | 25H2 | `install --select` installed 28 drivers without errors |
+| 0.6.0 | 25H2 | BIOS update from 02.21.00 to 02.24.01, without BitLocker |
 
 Not tried yet:
 
 - other models, but they use the same catalog format
 - the fallback to older catalogs on a PC that needs it (tested against HP's servers)
 - the BIOS update with BitLocker turned on
-- a fresh installation as SYSTEM. A run from a scheduled task worked, but there were no new drivers
+- installing drivers as SYSTEM. A run from a scheduled task worked, but there were no new drivers
   to install
 
 Feedback on other models is welcome as an issue. Please remove the computer name from JSON files first.
@@ -253,8 +254,8 @@ otherwise it is not opened. The drivers are then installed by Windows itself thr
 `pnputil`, which applies its usual driver signature rules.
 
 Files are unpacked in a folder that only administrators and SYSTEM can access, and deleted
-afterwards. There is no telemetry, see [Privacy](PRIVACY.md). The tool only contacts HP, and GitHub if you run
-`drivercli update`. It writes to the BIOS only with `firmware --flash-bios`.
+afterwards. There is no telemetry, see [Privacy](PRIVACY.md). The tool only contacts HP, and GitHub
+if you run `drivercli update`. It writes to the BIOS only with `firmware --flash-bios`.
 
 You should also know the limits. The EXE has no Windows code signing certificate, and there has been no professional
 security audit. The code was written with a lot of help from an AI assistant and reviewed with AI

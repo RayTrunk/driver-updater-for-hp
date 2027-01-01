@@ -34,7 +34,8 @@ connection.
 - `C:\Windows\drivercli\cache.json` contains details of the HP packages and a checksum of the device
   state, so that packages do not have to be downloaded again.
 - Files you request with `--json` or `--log` are written where you specify. They contain the PC model,
-  JSON files also the computer name and BIOS version, and, for `scan`, the names of devices with their driver versions.
+  JSON files also the computer name and BIOS version, and, for `scan`, the names of devices with
+  their driver versions.
 - Downloaded packages are deleted after the run. `fetch` keeps them in the folder you specify.
 
 `drivercli` writes the computer name only to the JSON files and does not transmit it. It does not
