@@ -86,7 +86,8 @@ Die Pakete wurden nur geladen und entpackt, **kein Update wurde ausgeführt**.
   ausgewertet. `sp175457` (02.24.01) nennt dort 02.22.01. In 1420 BIOS-Paketen (Stand 01.01.2027)
   gab es 557 solche Angaben, in 216 davon ist es die Version des Pakets selbst. Als Voraussetzung
   ergibt das keinen Sinn, es könnte die Grenze für das Zurückstufen sein. Keine Beschreibung
-  nennt eine nötige Zwischenversion. Lehnt HPs Werkzeug ein Update ab, kommt Code 1602.
+  nennt eine nötige Zwischenversion. Ein Pro Mini 400 G9 (`8955`) ging am 01.01.2027 mit
+  `sp175457` direkt von 02.21.00 auf 02.24.01, also unterhalb der genannten Version. Lehnt HPs Werkzeug ein Update ab, kommt Code 1602.
 - SSD-Firmware: HP nennt keinen stillen Aufruf. TPM (`sp174106`) und Docks laufen
   über `HPUP.exe`.
 - Zu jedem Paket gibt es eine CVA-Datei (gleiche Adresse, Endung `.cva`, nicht
