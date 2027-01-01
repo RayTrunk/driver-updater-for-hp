@@ -2,7 +2,7 @@
 
 [Deutsch](PRIVACY.de.md)
 
-This page describes what `drivercli` 0.5.4 stores and transmits. The short version: there is no
+This page describes what `drivercli` 0.6.0 stores and transmits. The short version: there is no
 telemetry, no user account and no server of mine. I do not receive any data from the program.
 
 ## Connections
@@ -12,6 +12,7 @@ telemetry, no user account and no server of mine. I do not receive any data from
 | Command | Server | What is transmitted |
 |---|---|---|
 | `scan`, `install`, `fetch`, `firmware` | `hpia.hpcloud.hp.com`, `ftp.hp.com` (HP) | the platform ID of the PC model and the Windows version as part of the catalog address, and the names of the requested files |
+| `scan`, `install`, `fetch`, only if the catalog cannot be reached or does not contain the model | `workforceexperience.hp.com` (HP) | the platform ID and the build number of the Windows version |
 | `update` | `github.com` and GitHub's download servers | the request for the latest release and, with `--install`, for its files |
 
 As with every download, these servers also see your IP address and technical details such as the
@@ -32,11 +33,12 @@ connection.
   version, the BitLocker status and the ID of the recovery key. The recovery key itself is never read.
 - `C:\Windows\drivercli\cache.json` contains details of the HP packages and a checksum of the device
   state, so that packages do not have to be downloaded again.
-- Files you request with `--json` or `--log` are written where you specify. They contain the PC model
-  and, for `scan`, the names of devices with their driver versions.
+- Files you request with `--json` or `--log` are written where you specify. They contain the PC model,
+  JSON files also the computer name and BIOS version, and, for `scan`, the names of devices with their driver versions.
 - Downloaded packages are deleted after the run. `fetch` keeps them in the folder you specify.
 
-`drivercli` does not read the computer name, user names or serial numbers. File paths in the log can
+`drivercli` writes the computer name only to the JSON files and does not transmit it. It does not
+read user names or serial numbers. File paths in the log can
 contain names if you use such folders. You can delete all of these files at any time.
 
 ## Other programs

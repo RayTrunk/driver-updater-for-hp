@@ -93,7 +93,8 @@ fn get_once(url: &str, file: &Path, size: u64, deadline: Option<Instant>) -> Res
     let mut response = request.call().map_err(|e| anyhow!("{url}: {e}"))?;
     match response.status().as_u16() {
         200 => {}
-        404 => return Err(HttpError::NotFound),
+        // So antwortet der HP-Dienst bei unbekannten Modellen.
+        204 | 404 => return Err(HttpError::NotFound),
         code => return Err(anyhow!("{url}: HTTP {code}").into()),
     }
     let target = File::create(file).with_context(|| t!("{} nicht beschreibbar", "{} not writable", file.display()))?;

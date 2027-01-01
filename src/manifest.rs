@@ -37,6 +37,9 @@ pub struct Manifest {
 pub struct DriverEntry {
     pub package_id: String,
     pub package_name: String,
+    /// Wichtigkeit laut HP. Fehlt in Ordnern, die Version 0.5 vorbereitet hat.
+    #[serde(default)]
+    pub release_type: String,
     pub inf: String,
     pub info: InfInfo,
 }
@@ -125,6 +128,7 @@ pub fn index_package(
     base: &Path,
     id: &str,
     name: &str,
+    release_type: &str,
     log: &mut dyn FnMut(&str),
 ) -> anyhow::Result<(Vec<DriverEntry>, Vec<FileHash>)> {
     let (mut drivers, mut hashes) = (Vec::new(), Vec::new());
@@ -136,6 +140,7 @@ pub fn index_package(
                 Ok(info) => drivers.push(DriverEntry {
                     package_id: id.into(),
                     package_name: name.into(),
+                    release_type: release_type.into(),
                     inf: path.clone(),
                     info,
                 }),
@@ -182,7 +187,7 @@ fn add_package(
             fs::create_dir_all(&stored)?;
         }
     }
-    index_package(base, &p.id, &p.name, log)
+    index_package(base, &p.id, &p.name, &p.release_type, log)
 }
 
 /// Lädt die Pakete und schreibt das Manifest zuletzt. Vorhandene Paketordner werden

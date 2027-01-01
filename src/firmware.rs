@@ -52,7 +52,7 @@ pub enum BiosState {
     Outdated,
 }
 
-fn version_parts(version: &str) -> anyhow::Result<Vec<u32>> {
+pub(crate) fn version_parts(version: &str) -> anyhow::Result<Vec<u32>> {
     version
         .split('.')
         .map(|p| p.parse().ok())

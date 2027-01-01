@@ -1,15 +1,15 @@
 //! Installationsablauf.
 
 use crate::cache::Cache;
-use crate::catalog::{CatalogPackage, driver_packages, fetch_catalog};
+use crate::catalog::{CatalogPackage, driver_packages, fetch_driver_catalog};
 use crate::devices::{Device, list_devices};
-use crate::manifest::{Store, build_store, copy_verified, load, store_dir};
+use crate::manifest::{DriverEntry, Store, build_store, copy_verified, load, store_dir};
 use crate::outcome::{AppError, DriverResult};
 use crate::package::{expired, reachable};
 use crate::report::Report;
 use crate::runner::{RunResult, run};
 use crate::select::select;
-use crate::system::{SystemInfo, system_dir};
+use crate::system::{OsId, SystemInfo, system_dir};
 use std::collections::HashSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -72,22 +72,41 @@ pub struct LocalSource<'a> {
     dir: &'a Path,
     sys: &'a SystemInfo,
     loaded: Option<Store>,
+    only: Option<Vec<String>>,
 }
 
 impl<'a> LocalSource<'a> {
     pub fn new(dir: &'a Path, sys: &'a SystemInfo) -> Self {
-        LocalSource { dir, sys, loaded: None }
+        LocalSource { dir, sys, loaded: None, only: None }
+    }
+
+    /// Nur diese Pakete. Gilt ab dem nächsten `stock`.
+    pub fn restrict(&mut self, ids: Vec<String>) {
+        self.only = Some(ids);
     }
 
     pub fn stock(&mut self) -> Result<Store, AppError> {
-        if let Some(store) = &self.loaded {
-            return Ok(store.clone());
+        let mut store = match self.loaded.take() {
+            Some(store) => store,
+            None => {
+                let (base, manifest) = load(self.dir, &self.sys.platform_id, &self.sys.os)?;
+                Store { base, failures: manifest.failures.clone(), manifest }
+            }
+        };
+        if let Some(only) = self.only.take() {
+            store.manifest.drivers.retain(|d| only.contains(&d.package_id));
+            store.failures.retain(|(id, _)| only.contains(id));
+            let missing: Vec<_> = only
+                .into_iter()
+                .filter(|id| !store.manifest.drivers.iter().any(|d| d.package_id == *id))
+                .filter(|id| !store.failures.iter().any(|(failed, _)| failed == id))
+                .map(|id| (id, t!("kein Treiber mit dieser ID im Treiberordner", "no driver with this ID in the driver folder")))
+                .collect();
+            store.failures.extend(missing);
         }
-        let (base, manifest) = load(self.dir, &self.sys.platform_id, &self.sys.os)?;
-        let failures = manifest.failures.clone();
         // Fehler nur im ersten Durchgang melden.
-        self.loaded = Some(Store { base: base.clone(), manifest: manifest.clone(), failures: Vec::new() });
-        Ok(Store { base, manifest, failures })
+        self.loaded = Some(Store { failures: Vec::new(), ..store.clone() });
+        Ok(store)
     }
 }
 
@@ -96,20 +115,43 @@ impl<'a> LocalSource<'a> {
 pub struct OnlineSource<'a> {
     sys: &'a SystemInfo,
     work: &'a Path,
-    deadline: Option<Instant>,
+    pub deadline: Option<Instant>,
     packages: Option<Vec<CatalogPackage>>,
     pub cache: Cache,
+    /// Windows-Version des benutzten Katalogs, sobald er geladen ist
+    pub catalog_os: Option<OsId>,
     loaded: bool,
+    only: Option<Vec<String>>,
+    /// Auch Pakete prüfen, die laut Cache erledigt sind.
+    pub force: bool,
 }
 
 impl<'a> OnlineSource<'a> {
     pub fn new(sys: &'a SystemInfo, work: &'a Path, deadline: Option<Instant>, cache: Cache) -> Self {
-        OnlineSource { sys, work, deadline, packages: None, cache, loaded: false }
+        OnlineSource { sys, work, deadline, packages: None, cache, catalog_os: None, loaded: false, only: None, force: false }
+    }
+
+    /// Nur diese Pakete. Gilt ab dem nächsten `stock`.
+    pub fn restrict(&mut self, ids: Vec<String>) {
+        self.only = Some(ids);
+    }
+
+    /// Wendet `restrict` an und liefert die Pakete, die HP für dieses Modell nicht anbietet.
+    fn apply_restriction(&mut self) -> Vec<(String, String)> {
+        let (Some(only), Some(packages)) = (self.only.take(), &mut self.packages) else { return Vec::new() };
+        packages.retain(|p| only.contains(&p.id));
+        only.into_iter()
+            .filter(|id| packages.iter().all(|p| p.id != *id))
+            .map(|id| (id, t!("kein aktueller Treiber mit dieser ID im HP-Katalog des Modells", "no current driver with this ID in the HP catalog of this model")))
+            .collect()
     }
 
     fn load_catalog(&mut self, log: &mut dyn FnMut(&str)) -> Result<(), AppError> {
         log(&t!("Lade HP-Katalog", "Loading HP catalog"));
-        let packages = driver_packages(fetch_catalog(&self.sys.platform_id, &self.sys.os)?);
+        let catalog = fetch_driver_catalog(&self.sys.platform_id, &self.sys.os)?;
+        catalog.notes(&self.sys.os).iter().for_each(|n| log(n));
+        self.catalog_os = Some(catalog.os);
+        let packages = driver_packages(catalog.packages);
         let current: Vec<&str> = packages.iter().filter_map(|p| p.sha256.as_deref()).collect();
         self.cache.retain(&current);
         self.packages = Some(packages);
@@ -153,10 +195,11 @@ impl<'a> OnlineSource<'a> {
         if first {
             self.load_catalog(log)?;
         }
+        let not_offered = self.apply_restriction();
         let (needed, done): (Vec<_>, Vec<_>) = self
             .matching(devices)
             .into_iter()
-            .partition(|p| self.cache.needs_package(p.sha256.as_deref(), devices, skip));
+            .partition(|p| self.force || self.cache.needs_package(p.sha256.as_deref(), devices, skip));
         if first && !done.is_empty() {
             log(&t!("{} Pakete schon geprüft, kein Download nötig", "{} packages already checked, no download needed", done.len()));
         }
@@ -165,7 +208,9 @@ impl<'a> OnlineSource<'a> {
             log(&t!("Prüfe Netzwerkverbindung", "Checking network connection"));
             wait_until(NETWORK_WAIT, || reachable("https://ftp.hp.com/"));
         }
-        self.load_packages(&needed, log)
+        let mut store = self.load_packages(&needed, log)?;
+        store.failures.extend(not_offered);
+        Ok(store)
     }
 
     /// Für `scan`: Angaben zu allen passenden Paketen, geladen werden nur unbekannte.
@@ -177,9 +222,11 @@ impl<'a> OnlineSource<'a> {
         let mut store = self.load_packages(&unknown, log)?;
         store.manifest.drivers = matching
             .iter()
-            .filter_map(|p| self.cache.drivers(p.sha256.as_deref()?))
-            .flatten()
-            .cloned()
+            .filter_map(|p| Some((p, self.cache.drivers(p.sha256.as_deref()?)?)))
+            // Der Cache kann die Wichtigkeit noch nicht kennen, HP kann sie auch ändern.
+            .flat_map(|(p, drivers)| {
+                drivers.iter().cloned().map(|d| DriverEntry { release_type: p.release_type.clone(), ..d })
+            })
             .collect();
         Ok(store)
     }

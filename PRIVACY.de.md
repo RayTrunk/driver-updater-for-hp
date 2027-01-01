@@ -2,7 +2,7 @@
 
 [English](PRIVACY.md)
 
-Diese Seite beschreibt, was `drivercli` 0.5.4 speichert und überträgt. Kurz gesagt: Es gibt keine
+Diese Seite beschreibt, was `drivercli` 0.6.0 speichert und überträgt. Kurz gesagt: Es gibt keine
 Telemetrie, kein Benutzerkonto und keinen Server von mir. Ich bekomme vom Programm keinerlei Daten.
 
 ## Verbindungen
@@ -12,6 +12,7 @@ Telemetrie, kein Benutzerkonto und keinen Server von mir. Ich bekomme vom Progra
 | Befehl | Server | Was übertragen wird |
 |---|---|---|
 | `scan`, `install`, `fetch`, `firmware` | `hpia.hpcloud.hp.com`, `ftp.hp.com` (HP) | Platform-ID des PC-Modells und Windows-Version als Teil der Katalogadresse, dazu die Namen der abgerufenen Dateien |
+| `scan`, `install`, `fetch`, nur wenn der Katalog nicht erreichbar ist oder das Modell dort fehlt | `workforceexperience.hp.com` (HP) | Platform-ID und Buildnummer der Windows-Version |
 | `update` | `github.com` und die Downloadserver von GitHub | die Abfrage der neuesten Version und mit `--install` der Abruf ihrer Dateien |
 
 Wie bei jedem Download sehen diese Server auch deine IP-Adresse und technische Angaben wie den Namen
@@ -34,10 +35,11 @@ brauchen keine Internetverbindung.
 - `C:\Windows\drivercli\cache.json` enthält Angaben zu den HP-Paketen und eine Prüfsumme des
   Gerätestands, damit Pakete nicht erneut geladen werden müssen.
 - Dateien, die du mit `--json` oder `--log` anforderst, landen am angegebenen Ort. Sie enthalten das
-  PC-Modell und bei `scan` die Namen von Geräten mit ihren Treiberversionen.
+  PC-Modell, JSON-Dateien auch PC-Name und BIOS-Version, und bei `scan` die Namen von Geräten mit ihren Treiberversionen.
 - Geladene Pakete werden nach dem Lauf gelöscht. `fetch` behält sie im angegebenen Ordner.
 
-PC-Name, Benutzernamen und Seriennummern liest `drivercli` nicht aus. Dateipfade im Log können Namen
+Den PC-Namen schreibt `drivercli` nur in die JSON-Dateien, übertragen wird er nicht. Benutzernamen
+und Seriennummern liest es nicht aus. Dateipfade im Log können Namen
 enthalten, wenn deine Ordner so heißen. Alle diese Dateien kannst du jederzeit löschen.
 
 ## Andere Programme

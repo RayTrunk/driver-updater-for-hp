@@ -95,6 +95,7 @@
       <Name>Example Event Filter Driver</Name>
       <Category>Driver - Chipset</Category>
       <Version>2.2.0.10</Version>
+      <ReleaseType>Recommended</ReleaseType>
       <SilentInstall>setup.exe</SilentInstall>
       <Url>ftp.hp.com/pub/softpaq/sp900001-900500/sp900007.exe</Url>
       <SHA256>3B7317C7E65A65DB507A6689C6B8ED86B3DDE31E8DF56C26F0A0F55AF82DF7F5</SHA256>

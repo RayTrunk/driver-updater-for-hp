@@ -31,7 +31,7 @@ fn bauen(quelle: &Path) -> Manifest {
     let base = store_dir(quelle, "8B41", &os());
     fs::create_dir_all(&base).unwrap();
     assert!(store_package(roh.path(), &base, "sp1", true).unwrap());
-    let (drivers, files) = index_package(&base, "sp1", "Netzwerk", &mut |_| {}).unwrap();
+    let (drivers, files) = index_package(&base, "sp1", "Netzwerk", "routine", &mut |_| {}).unwrap();
     let mut m = Manifest::new("8b41", &os());
     m.drivers = drivers;
     m.files = files;

@@ -56,4 +56,4 @@ schedule it yourself. The scripts do not touch the BIOS, and I would not add
 ## Troubleshooting
 
 `drivercli` writes its log to `C:\Windows\Logs\drivercli\drivercli.log`. The last results are next
-to it in `scan.json` and `install.json`.
+to it in `scan.json` and `install.json`, including the computer name and BIOS version.

@@ -89,3 +89,32 @@ Die Pakete wurden nur geladen und entpackt, **kein Update wurde ausgeführt**.
   signiert). SSD-Pakete nennen dort unter `[Devices]` die genauen Modellnummern
   (`MZVL4512HBJD-00BH1`) und unter `[General]` den Firmware-Stand. TPM-Pakete nennen
   keine Geräte.
+
+## Liste der BIOS-Versionen
+
+Geprüft am 01.01.2027. `https://ftp.hp.com/pub/pcbios/8AC9/8AC9.xml`, hier ist die Platform-ID
+**groß geschrieben**, klein ergibt 404. Nicht signiert. Je Version ein `Rel` mit `Ver`, `Date`,
+`Bin`, `RB`, `L` und Prüfsummen.
+
+`L="1"` heißt offenbar kritisch: Verglichen mit 37 Katalogen waren alle 20 so markierten Versionen
+dort `Critical`. Umgekehrt waren zwei kritische Versionen nicht markiert. `RB` steht vermutlich für
+Zurückstufen und wird nicht benutzt.
+
+## Windows-Versionen ohne Katalog
+
+Von 445 Modellen mit Windows-11-Katalogen hatten am 01.01.2027 131 nur Kataloge für Versionen vor
+25H2. Für 26H2 waren es 222. Der Dienst unten liefert in diesem Fall die Daten der neuesten älteren Version.
+
+## Neuer Dienst
+
+CMSL fragt seit Version 1.8.6 zuerst diesen Dienst ab und nutzt die Kataloge nur noch als Reserve:
+`https://workforceexperience.hp.com/services/srs/api/1.1/recommendations/`
+
+Die Parameter sind nicht dokumentiert, der Dienst nennt sie in seinen Fehlermeldungen:
+`system-id`, `os-build-number`, `is-ltsc`, `os-arch` (`AMD64` oder `ARM64`). Ein Schlüssel ist nicht
+nötig. Unbekannte Modelle ergeben Code 204 ohne Inhalt.
+
+Für `8ac9` nannte er am 01.01.2027 dieselben Treiberpakete mit denselben Prüfsummen wie der
+Katalog, außer `sp156886`. `softpaqDrivers` enthält je Gerät Klasse, Hersteller, Datum und Version
+des Treibers. `releaseType` im Katalog und im Dienst stimmt überein, kritische Treiber gab es bei
+`8ac9` und `8b41` keine.

@@ -40,7 +40,7 @@ package, `drivercli` skips it with a clear message, ends with code 1 and tries a
 `install` deletes the downloaded packages when it finishes. Leftovers of an aborted run are
 removed by the next one.
 
-`install` asks no questions and does not restart the computer. Screen and network may drop out
+`install` asks no questions (except with `--select`) and does not restart the computer. Screen and network may drop out
 briefly while it runs. After two hours `install` starts no further drivers and ends with code 1.
 
 ## Language
@@ -86,7 +86,7 @@ drivercli.exe scan --json C:\Windows\Logs\drivercli\scan.json
 ```
 
 `scan` installs nothing and is suitable for reporting: code 0 means up to date, code 10 means
-that drivers are missing or outdated.
+that drivers are missing or outdated. The JSON also contains the computer name and BIOS version.
 
 Without `--source` every client downloads directly from HP. With `--source` it uses prepared
 drivers and needs no internet access.
@@ -146,16 +146,42 @@ either no silent installation or only one through `HPUP.exe`. SSDs are matched b
 number from the HP package. "Different" means that the versions differ and the tool cannot tell
 which one is newer. Code 10 refers to the BIOS only.
 
+If there is a newer BIOS, `drivercli firmware` lists all versions released since then with their
+dates and marks those that HP rates critical.
+
 ## Options of `install`
 
 | Option | Effect |
 |---|---|
 | `--source <folder>` | prepared drivers instead of download |
 | `--skip-class Net,Display` | skip device classes, e.g. during working hours |
+| `--only sp175179,sp174725` | only these packages, `scan` shows the numbers |
+| `--select` | show a list in the terminal, enter numbers, install only those |
 | `--recheck` | download and check packages again even if already done |
 | `--log <file>` | default: `C:\Windows\Logs\drivercli\drivercli.log` |
 | `--json <file>` | additionally write the result as JSON |
 | `--silent` | no console output |
+
+`--only` ends with code 1 if HP does not offer one of the packages for the model, or no longer does.
+The others are installed anyway.
+
+`--select` is meant for work on a single PC and cannot be combined with `--only`, `--json` or
+`--silent`. Without the terminal of a logged-on user, for example in a software deployment, it ends
+immediately with code 2. Without input it stops after 10 minutes.
+
+`scan` and `--select` show how important HP rates each package. In the catalogs I looked at, no
+driver was rated "critical", so there is no filter for it.
+
+## If HP has nothing for the Windows version
+
+Many older models have no HP catalog for the latest Windows. `drivercli` then uses the one for the
+next older version of the same Windows and says so. This also applies to `fetch` and `firmware`. The
+JSON of `scan` contains the version used as `catalog_os`.
+
+If the catalog cannot be reached or does not contain the model, `scan`, `install` and `fetch` ask the
+new service that HP's PowerShell module CMSL uses as well. Its answer is not signed, so the usual
+rules apply: every package must come from `ftp.hp.com`, match the checksum and be signed by HP. This
+service is never used for BIOS updates.
 
 A proxy can be set through the environment variable `HTTPS_PROXY`.
 

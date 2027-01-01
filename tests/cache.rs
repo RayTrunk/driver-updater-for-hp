@@ -24,6 +24,7 @@ fn treiber(klasse: &str, id: &str) -> DriverEntry {
     DriverEntry {
         package_id: "sp1".into(),
         package_name: "Paket".into(),
+        release_type: String::new(),
         inf: r"sp1\a.inf".into(),
         info: InfInfo {
             class: klasse.into(),
@@ -101,6 +102,17 @@ fn speichern_laden_und_beschaedigte_datei() {
     assert!(c.drivers("ALT").is_none(), "nicht mehr im Katalog");
     std::fs::write(&datei, "{").unwrap();
     assert!(Cache::load(&datei).needs_package(Some(SHA), &g, &[]), "Neustart mit leerem Cache");
+}
+
+#[test]
+fn cache_von_version_0_5_bleibt_lesbar() {
+    let dir = tempfile::tempdir().unwrap();
+    let datei = dir.path().join("cache.json");
+    mit(treiber("Net", "ID1")).save(&datei).unwrap();
+    let alt = std::fs::read_to_string(&datei).unwrap().replace(r#""release_type":"","#, "");
+    assert!(!alt.contains("release_type"));
+    std::fs::write(&datei, alt).unwrap();
+    assert!(Cache::load(&datei).drivers(SHA).is_some());
 }
 
 #[test]

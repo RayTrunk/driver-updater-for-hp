@@ -1,16 +1,18 @@
 use anyhow::anyhow;
 use drivercli::bitlocker::{BitLocker, read_bitlocker, require_recovery_key};
 use drivercli::cache::Cache;
-use drivercli::catalog::{CatalogPackage, bios_package, driver_packages, fetch_catalog, firmware_packages};
+use drivercli::catalog::{CatalogPackage, bios_package, driver_packages, fetch_catalog, fetch_driver_catalog, firmware_packages};
+use drivercli::choose::{ask, choices, is_interactive, table};
 use drivercli::cli::{self, Command, FetchArgs, FirmwareArgs, InstallArgs, ScanArgs, UpdateArgs};
 use drivercli::components::{Comparison, fetch_ssd_package, read_disks, read_tpm, tpm_offer};
 use drivercli::devices::{Device, list_devices};
 use drivercli::firmware::{BiosState, BIOS_TOOLS, PATIENCE, bios_state, flash_result, prepare_flash, warning};
+use drivercli::history;
 use drivercli::install::{Host, LocalSource, OnlineSource, TOTAL_LIMIT, WindowsHost, install};
 use drivercli::lang;
 use drivercli::manifest::build_store;
 use drivercli::outcome::{AppError, DriverResult, REBOOT_REQUIRED, UPDATES_AVAILABLE, overall_exit_code};
-use drivercli::report::{Report, version_text, write_scan_json};
+use drivercli::report::{Report, release_type_text, version_text, write_scan_json};
 use drivercli::runner::{RunResult, process_exists, run_uninterrupted};
 use drivercli::select::{Reason, select};
 use drivercli::{complain, fail, say, t};
@@ -94,6 +96,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
     let devices = list_devices()?;
     let work;
     let mut settled = HashSet::new();
+    let mut catalog_os = None;
     let store = match &args.source {
         Some(source) => LocalSource::new(source, &sys).stock()?,
         None => {
@@ -104,6 +107,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
             // Ohne Adminrechte nicht möglich, der nächste Lauf lädt dann erneut.
             online.cache.save(&cache_file()).ok();
             settled = online.settled_packages(&devices);
+            catalog_os = online.catalog_os.take();
             store
         }
     };
@@ -118,7 +122,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
         0
     };
     if let Some(json) = &args.json {
-        write_scan_json(json, &sys, &candidates, &store.failures, code)?;
+        write_scan_json(json, &sys, catalog_os.as_ref(), &candidates, &store.failures, code)?;
     }
     let (unclear, open): (Vec<_>, Vec<_>) =
         candidates.into_iter().partition(|c| c.reason == Reason::Unclear);
@@ -127,7 +131,9 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
         let installed = c.installed.as_ref().map_or("-".into(), |i| version_text(i.version));
         let label = if c.reason == Reason::Missing { t!("FEHLT  ", "MISSING") } else { t!("VERALTET", "OUTDATED") };
         println!("{label:<9} {}", c.device);
-        println!("          {installed} -> {} ({})", version_text(c.driver.info.version), c.driver.package_name);
+        let rating = release_type_text(&c.driver.release_type);
+        let rating = if rating.is_empty() { rating } else { format!(", {rating}") };
+        println!("          {installed} -> {} ({}, {}{rating})", version_text(c.driver.info.version), c.driver.package_name, c.driver.package_id);
     }
     if open.is_empty() {
         say!("Keine fehlenden oder veralteten Treiber gefunden.", "No missing or outdated drivers found.");
@@ -135,7 +141,7 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
     if !unclear.is_empty() {
         say!("\nBei {} weiteren Treibern entscheidet Windows während der Installation:", "\nFor {} more drivers Windows decides during installation:", unclear.len());
         for c in &unclear {
-            println!("          {} ({})", c.device, c.driver.package_name);
+            println!("          {} ({}, {})", c.device, c.driver.package_name, c.driver.package_id);
         }
     }
     Ok(code)
@@ -144,7 +150,9 @@ fn scan(args: &ScanArgs) -> anyhow::Result<i32> {
 fn firmware() -> anyhow::Result<i32> {
     let sys = read_system()?;
     sys.require_hp()?;
-    let all = fetch_catalog(&sys.platform_id, &sys.os)?;
+    let catalog = fetch_catalog(&sys.platform_id, &sys.os)?;
+    catalog.notes(&sys.os).iter().for_each(|n| println!("{n}"));
+    let all = catalog.packages;
     let devices = list_devices()?;
     let installed = read_bios_version()?;
     say!("BIOS installiert: {installed}", "BIOS installed:   {installed}");
@@ -154,13 +162,19 @@ fn firmware() -> anyhow::Result<i32> {
         Err(e) => println!("BitLocker:        {e:#}"),
     }
     let mut code = 0;
+    let offered = bios_package(&all).and_then(|p| Some(p.bios.as_ref()?.version.as_str()));
+    let releases = history::fetch(&sys.platform_id);
     match bios_package(&all).and_then(|p| Some((p, p.bios.as_ref()?))) {
         Some((package, bios)) => {
             say!("BIOS bei HP:      {} Ver. {} ({})", "BIOS at HP:       {} Ver. {} ({})", bios.family, bios.version, package.id);
             match bios_state(&installed, bios)? {
-                BiosState::Current => say!("Das BIOS ist aktuell.", "The BIOS is up to date."),
+                BiosState::Current => {
+                    say!("Das BIOS ist aktuell.", "The BIOS is up to date.");
+                    print_history(&releases, &installed, offered);
+                }
                 BiosState::Outdated => {
                     code = UPDATES_AVAILABLE;
+                    print_history(&releases, &installed, offered);
                     say!(
                         "\nUpdate verfügbar. Starten mit: drivercli firmware --flash-bios\n\n{}",
                         "\nUpdate available. Start with: drivercli firmware --flash-bios\n\n{}",
@@ -173,6 +187,13 @@ fn firmware() -> anyhow::Result<i32> {
     }
     print_components(&firmware_packages(&all), &devices);
     Ok(code)
+}
+
+fn print_history(releases: &anyhow::Result<Vec<history::BiosRelease>>, installed: &str, offered: Option<&str>) {
+    match releases {
+        Ok(list) => history::lines(list, installed, offered).iter().for_each(|l| println!("{l}")),
+        Err(e) => say!("Hinweis: Liste der BIOS-Versionen nicht verfügbar ({e:#})", "Note: list of BIOS versions not available ({e:#})"),
+    }
 }
 
 /// Zeigt nur Firmware, die zu eingebauten oder angeschlossenen Geräten gehört.
@@ -239,7 +260,9 @@ fn flash_command(args: &FirmwareArgs) -> i32 {
 }
 
 fn run_flash(args: &FirmwareArgs, sys: &SystemInfo, rep: &mut Report) -> anyhow::Result<i32> {
-    let all = fetch_catalog(&sys.platform_id, &sys.os)?;
+    let catalog = fetch_catalog(&sys.platform_id, &sys.os)?;
+    catalog.notes(&sys.os).iter().for_each(|n| rep.line(n));
+    let all = catalog.packages;
     let Some((package, bios)) = bios_package(&all).and_then(|p| Some((p, p.bios.as_ref()?))) else {
         return Err(AppError::UnknownPlatform(t!("HP nennt für dieses Modell kein BIOS-Paket", "HP lists no BIOS package for this model")).into());
     };
@@ -315,8 +338,9 @@ fn fetch(args: &FetchArgs) -> anyhow::Result<i32> {
     let mut code = 0;
     for platform in args.platform.iter().map(|p| p.trim()) {
         say!("Modell {platform}, {}", "Model {platform}, {}", args.os);
-        let result = fetch_catalog(platform, &args.os).map_err(anyhow::Error::from).and_then(|all| {
-            build_store(platform, &args.os, &driver_packages(all), &args.out, work.path(), None, &mut |t| {
+        let result = fetch_driver_catalog(platform, &args.os).map_err(anyhow::Error::from).and_then(|catalog| {
+            catalog.notes(&args.os).iter().for_each(|n| println!("{n}"));
+            build_store(platform, &args.os, &driver_packages(catalog.packages), &args.out, work.path(), None, &mut |t| {
                 println!("{t}");
             })
         });
@@ -392,15 +416,93 @@ fn run_locked(
 }
 
 fn install_command(args: &InstallArgs) -> i32 {
+    if args.select && !is_interactive() {
+        complain!(
+            "Fehler: --select braucht ein Terminal mit angemeldetem Benutzer. Ohne Rückfrage geht es mit --only",
+            "Error: --select needs a terminal with a logged-on user. Use --only to install without a prompt"
+        );
+        return 2;
+    }
     with_report(args.log.as_deref(), args.json.as_deref(), args.silent, |sys, rep| run_install(args, sys, rep))
+}
+
+enum Selection {
+    Packages(Vec<String>),
+    /// Nichts zu installieren, mit Exitcode
+    Done(i32),
+}
+
+fn select_packages(
+    args: &InstallArgs,
+    online: &mut OnlineSource,
+    local: &mut Option<LocalSource>,
+    rep: &mut Report,
+) -> anyhow::Result<Selection> {
+    let devices = WindowsHost.devices()?;
+    let mut settled = HashSet::new();
+    let store = match local {
+        Some(local) => local.stock()?,
+        None => {
+            rep.line(&t!("Zum Vergleichen werden neue Pakete von HP geladen.", "New packages are downloaded from HP for comparison."));
+            let store = online.overview(&devices, &mut |t| rep.line(t))?;
+            online.cache.save(&cache_file()).ok();
+            settled = online.settled_packages(&devices);
+            store
+        }
+    };
+    let mut candidates = select(&store.manifest, &devices, &args.skip_class);
+    candidates.retain(|c| c.reason != Reason::Unclear || !settled.contains(&c.driver.package_id));
+    let list = choices(&candidates);
+    if list.is_empty() {
+        for (id, message) in &store.failures {
+            rep.package_failed(id, message);
+        }
+        rep.line(&t!("Keine fehlenden oder veralteten Treiber gefunden.", "No missing or outdated drivers found."));
+        return Ok(Selection::Done(i32::from(!store.failures.is_empty())));
+    }
+    // Kein Fehler des Laufs, installiert wird nur die Auswahl.
+    for (id, message) in &store.failures {
+        rep.line(&t!("Hinweis: {id} fehlt in der Liste ({message})", "Note: {id} is missing from the list ({message})"));
+    }
+    rep.line("");
+    table(&list).iter().for_each(|l| rep.line(l));
+    let picked = ask(list.len())?;
+    if picked.is_empty() {
+        rep.line(&t!("Abgebrochen, nichts installiert.", "Cancelled, nothing installed."));
+        return Ok(Selection::Done(0));
+    }
+    Ok(Selection::Packages(picked.into_iter().map(|i| list[i].package_id.clone()).collect()))
 }
 
 fn run_install(args: &InstallArgs, sys: &SystemInfo, rep: &mut Report) -> anyhow::Result<i32> {
     let work = WorkDir::create()?;
-    let deadline = Instant::now() + TOTAL_LIMIT;
+    let mut deadline = Instant::now() + TOTAL_LIMIT;
     let cache = if args.recheck { Cache::default() } else { Cache::load(&cache_file()) };
     let mut online = OnlineSource::new(sys, work.path(), Some(deadline), cache);
     let mut local = args.source.as_ref().map(|dir| LocalSource::new(dir, sys));
+    let mut only = args.only.clone();
+    if args.select {
+        match select_packages(args, &mut online, &mut local, rep)? {
+            Selection::Packages(ids) => only = ids,
+            Selection::Done(code) => {
+                let loaded = online.loaded();
+                drop(online);
+                remove_work_dir(work, loaded, rep);
+                return Ok(code);
+            }
+        }
+        // Die Zeit bis zur Eingabe zählt nicht.
+        deadline = Instant::now() + TOTAL_LIMIT;
+        online.deadline = Some(deadline);
+        online.force = true;
+    }
+    if !only.is_empty() {
+        rep.line(&t!("Nur diese Pakete: {}", "Only these packages: {}", only.join(", ")));
+        match &mut local {
+            Some(local) => local.restrict(only),
+            None => online.restrict(only),
+        }
+    }
     let mut source = |devices: &[Device], rep: &mut Report| match &mut local {
         Some(local) => local.stock(),
         None => online.stock(devices, &args.skip_class, &mut |t| rep.line(t)),

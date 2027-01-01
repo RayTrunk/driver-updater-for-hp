@@ -1,4 +1,8 @@
-use drivercli::catalog::{available_versions, catalog_url, driver_packages, fetch_catalog_from, parse_catalog};
+use drivercli::catalog::{
+    available_versions, catalog_url, driver_packages, fetch_catalog, fetch_catalog_from, fetch_driver_catalog,
+    fetch_driver_catalog_from, older_version, parse_catalog,
+};
+use drivercli::system::OsId;
 use drivercli::outcome::AppError;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -13,6 +17,9 @@ fn katalog_lesen() {
     assert_eq!(hid.name, "Example Event Filter Driver");
     assert_eq!(hid.category, "Driver - Chipset");
     assert_eq!(hid.version, "2.2.0.10");
+    assert_eq!(hid.release_type, "recommended");
+    let wlan = alle.iter().find(|p| p.id == "sp900006").unwrap();
+    assert_eq!(wlan.release_type, "", "fehlende Angabe ist kein Fehler");
     assert!(hid.url.starts_with("https://ftp.hp.com/pub/softpaq/"));
     assert!(hid.url.ends_with("/sp900007.exe"));
     assert_eq!(hid.sha256.as_ref().unwrap().len(), 64);
@@ -89,5 +96,56 @@ fn unsignierter_katalog_wird_abgelehnt() {
 fn ungueltige_platform_id() {
     let os = "win11-25H2".parse().unwrap();
     let e = fetch_catalog_from("http://127.0.0.1:1", r"..\x", &os).unwrap_err();
+    assert_eq!(e.exit_code(), 3);
+}
+
+fn versionen(v: &[&str]) -> Vec<OsId> {
+    v.iter().map(|s| s.parse().unwrap()).collect()
+}
+
+#[test]
+fn naechstaeltere_windows_version() {
+    let aelter = |v: &[&str], os: &str| older_version(&versionen(v), &os.parse().unwrap()).map(ToString::to_string);
+    let da = ["win10-22H2", "win11-22H2", "win11-24H2", "win11-23H2", "win11-26H2"];
+    assert_eq!(aelter(&da, "win11-25H2").as_deref(), Some("win11-24H2"), "nie eine neuere");
+    assert_eq!(aelter(&da, "win11-21H2"), None);
+    assert_eq!(aelter(&["win10-22H2"], "win11-25H2"), None, "nie ein anderes Windows");
+    assert_eq!(aelter(&["win10-1909", "win10-2004"], "win10-21H1").as_deref(), Some("win10-2004"));
+}
+
+/// 876D hat am 01.01.2027 Kataloge bis 24H2.
+#[test]
+#[ignore = "braucht Internet"]
+fn rueckfall_auf_aeltere_version() {
+    let os: OsId = "win11-25H2".parse().unwrap();
+    let k = fetch_catalog("876D", &os).unwrap();
+    assert!(k.os.release < os.release && !k.from_service);
+    assert!(!driver_packages(k.packages.clone()).is_empty());
+    assert_eq!(k.notes(&os).len(), 1);
+    assert!(k.notes(&k.os).is_empty());
+    assert!(fetch_catalog("8AC9", &os).unwrap().notes(&os).is_empty());
+}
+
+/// Katalogserver nicht erreichbar: Der neue Dienst muss dieselben Treiber mit denselben
+/// Prüfsummen nennen.
+#[test]
+#[ignore = "braucht Internet"]
+fn reserve_nennt_dieselben_treiber() {
+    let os: OsId = "win11-25H2".parse().unwrap();
+    let reserve = fetch_driver_catalog_from("http://127.0.0.1:1", "8AC9", &os).unwrap();
+    assert!(reserve.from_service && reserve.os == os);
+    let katalog = fetch_driver_catalog("8AC9", &os).unwrap();
+    assert!(!katalog.from_service, "der signierte Katalog hat Vorrang");
+    let (a, b) = (driver_packages(katalog.packages), driver_packages(reserve.packages));
+    let gleich = a.iter().filter(|p| b.iter().any(|q| q.id == p.id && q.sha256 == p.sha256 && q.url == p.url));
+    let gleich = gleich.count();
+    // HP pflegt beide Quellen nicht auf die Minute gleich.
+    assert!(gleich * 10 >= a.len() * 8, "{gleich} von {}", a.len());
+    assert!(b.iter().filter(|p| !p.hardware_ids.is_empty()).count() * 10 >= b.len() * 8);
+}
+
+#[test]
+fn reserve_nicht_fuer_ungueltige_id() {
+    let e = fetch_driver_catalog_from("http://127.0.0.1:1", r"a&b", &"win11-25H2".parse().unwrap()).unwrap_err();
     assert_eq!(e.exit_code(), 3);
 }

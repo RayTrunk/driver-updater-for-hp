@@ -42,7 +42,7 @@ beim nächsten Lauf erneut.
 Am Ende löscht `install` die geladenen Pakete. Reste eines abgebrochenen Laufs
 entfernt der nächste.
 
-`install` stellt keine Rückfragen und startet den Rechner nicht neu.
+`install` stellt keine Rückfragen (außer mit `--select`) und startet den Rechner nicht neu.
 Bildschirm und Netzwerk können dabei kurz ausfallen. Nach zwei Stunden startet
 `install` keine weiteren Treiber und endet mit Code 1.
 
@@ -89,7 +89,7 @@ drivercli.exe scan --json C:\Windows\Logs\drivercli\scan.json
 ```
 
 `scan` installiert nichts und eignet sich zur Auswertung: Code 0 heißt aktuell,
-Code 10 heißt, dass Treiber fehlen oder veraltet sind.
+Code 10 heißt, dass Treiber fehlen oder veraltet sind. Im JSON stehen auch PC-Name und BIOS-Version.
 
 Ohne `--source` lädt jeder Client direkt von HP. Mit `--source` nimmt er
 vorbereitete Treiber und braucht kein Internet.
@@ -151,16 +151,42 @@ bietet dafür entweder keinen stillen Lauf oder nur einen über `HPUP.exe`. SSDs
 genaue Modellnummer aus dem HP-Paket zu. „Abweichend“ heißt, dass sich die Versionen unterscheiden
 und nicht erkennbar ist, welche neuer ist. Code 10 bezieht sich nur auf das BIOS.
 
+Gibt es ein neueres BIOS, zeigt `drivercli firmware` alle seitdem erschienenen Versionen mit Datum und
+markiert die, die HP als kritisch einstuft.
+
 ## Optionen von `install`
 
 | Option | Wirkung |
 |---|---|
 | `--source <Ordner>` | vorbereitete Treiber statt Download |
 | `--skip-class Net,Display` | Geräteklassen auslassen, z. B. während der Arbeitszeit |
+| `--only sp175179,sp174725` | nur diese Pakete, die Nummern zeigt `scan` |
+| `--select` | Liste im Terminal zeigen, Nummern eingeben, nur diese installieren |
 | `--recheck` | auch schon erledigte Pakete erneut laden und prüfen |
 | `--log <Datei>` | Standard: `C:\Windows\Logs\drivercli\drivercli.log` |
 | `--json <Datei>` | Ergebnis zusätzlich als JSON |
 | `--silent` | keine Ausgabe in der Konsole |
+
+`--only` beendet den Lauf mit Code 1, wenn HP eines der Pakete für das Modell nicht oder nicht mehr
+anbietet. Die übrigen werden trotzdem installiert.
+
+`--select` ist für die Arbeit am einzelnen PC gedacht und nicht mit `--only`, `--json` oder
+`--silent` kombinierbar. Ohne Terminal eines angemeldeten Benutzers, etwa über ACMP, endet es sofort
+mit Code 2. Ohne Eingabe bricht es nach 10 Minuten ab.
+
+`scan` und `--select` zeigen zu jedem Paket die Wichtigkeit laut HP. In den Katalogen, die ich
+angesehen habe, stand bei keinem Treiber „kritisch“, deshalb gibt es dafür keinen Filter.
+
+## Wenn HP für die Windows-Version nichts anbietet
+
+Viele ältere Modelle haben bei HP keinen Katalog für das neueste Windows. Dann nimmt `drivercli` den
+der nächstälteren Version desselben Windows und meldet das. Das gilt auch für `fetch` und
+`firmware`. Im JSON von `scan` steht die benutzte Version als `catalog_os`.
+
+Ist der Katalog nicht erreichbar oder fehlt das Modell darin, fragen `scan`, `install` und `fetch`
+den neuen Dienst, den auch HPs PowerShell-Modul CMSL benutzt. Dessen Antwort ist nicht signiert,
+deshalb gelten dieselben Regeln wie sonst: Jedes Paket muss von `ftp.hp.com` kommen, zur Prüfsumme
+passen und von HP signiert sein. Für BIOS-Updates wird dieser Dienst nie benutzt.
 
 Ein Proxy lässt sich über die Umgebungsvariable `HTTPS_PROXY` angeben.
 

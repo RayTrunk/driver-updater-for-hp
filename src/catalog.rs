@@ -2,6 +2,7 @@
 
 use crate::outcome::AppError;
 use crate::package::{HttpError, get_to_file, verify_hp_signature};
+use crate::service;
 use crate::system::OsId;
 use anyhow::Context;
 use roxmltree::{Document, Node};
@@ -24,6 +25,8 @@ pub struct CatalogPackage {
     pub name: String,
     pub category: String,
     pub version: String,
+    /// Wichtigkeit laut HP, klein: critical, recommended, routine
+    pub release_type: String,
     pub url: String,
     pub sha256: Option<String>,
     pub size: u64,
@@ -83,6 +86,7 @@ pub fn parse_catalog(xml: &str) -> anyhow::Result<Vec<CatalogPackage>> {
                 name: text(u, "Name").into(),
                 category: text(u, "Category").into(),
                 version: text(u, "Version").into(),
+                release_type: text(u, "ReleaseType").to_lowercase(),
                 url: format!("https://{}", url.split_once("://").map_or(url, |(_, rest)| rest)),
                 sha256: (!sha256.is_empty()).then(|| sha256.to_uppercase()),
                 size: text(u, "Size").parse().unwrap_or(0),
@@ -183,24 +187,77 @@ fn read_cab(file: &Path) -> anyhow::Result<String> {
     Ok(xml)
 }
 
-pub fn fetch_catalog(platform: &str, os: &OsId) -> Result<Vec<CatalogPackage>, AppError> {
+#[derive(Debug, Clone)]
+pub struct Catalog {
+    pub packages: Vec<CatalogPackage>,
+    /// Kann älter sein als die gesuchte Windows-Version.
+    pub os: OsId,
+    /// Aus dem neuen HP-Dienst statt aus dem signierten Katalog
+    pub from_service: bool,
+}
+
+impl Catalog {
+    /// Hinweise, falls nicht der genau passende Katalog benutzt wird
+    pub fn notes(&self, wanted: &OsId) -> Vec<String> {
+        let mut notes = Vec::new();
+        if self.from_service {
+            notes.push(t!("Hinweis: HP-Katalog nicht verfügbar, Angaben kommen vom neuen HP-Dienst", "Note: HP catalog not available, using data from the new HP service"));
+        }
+        if self.os != *wanted {
+            notes.push(t!("Hinweis: HP hat für dieses Modell nichts für {wanted}, benutzt wird {}", "Note: HP has nothing for {wanted} on this model, using {}", self.os));
+        }
+        notes
+    }
+}
+
+/// Neueste ältere Version desselben Windows, so wie es auch HPs eigener Dienst macht.
+pub fn older_version<'a>(available: &'a [OsId], wanted: &OsId) -> Option<&'a OsId> {
+    available
+        .iter()
+        .filter(|v| v.major == wanted.major && v.release < wanted.release)
+        .max_by(|a, b| a.release.cmp(&b.release))
+}
+
+/// Signierter Katalog, notfalls für eine ältere Windows-Version
+pub fn fetch_catalog(platform: &str, os: &OsId) -> Result<Catalog, AppError> {
     fetch_catalog_from(BASE_URL, platform, os)
+}
+
+/// Wie `fetch_catalog`, mit dem neuen HP-Dienst als Reserve. Nur für Treiber, denn dessen
+/// Antwort ist nicht signiert.
+pub fn fetch_driver_catalog(platform: &str, os: &OsId) -> Result<Catalog, AppError> {
+    fetch_driver_catalog_from(BASE_URL, platform, os)
+}
+
+pub fn fetch_driver_catalog_from(base: &str, platform: &str, os: &OsId) -> Result<Catalog, AppError> {
+    fetch_catalog_from(base, platform, os).or_else(|e| {
+        let valid = platform.len() == 4 && platform.chars().all(|c| c.is_ascii_alphanumeric());
+        // Scheitert auch die Reserve, zählt der ursprüngliche Fehler.
+        if valid { service::fetch(platform, os).map_err(|_| e) } else { Err(e) }
+    })
 }
 
 pub fn fetch_catalog_from(
     base: &str,
     platform: &str,
     os: &OsId,
-) -> Result<Vec<CatalogPackage>, AppError> {
+) -> Result<Catalog, AppError> {
     if platform.is_empty() || !platform.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Err(AppError::UnknownPlatform(t!("Ungültige Platform-ID „{platform}“", "Invalid platform ID \"{platform}\"")));
     }
     let source = |e: &dyn std::fmt::Display| AppError::Source(t!("HP-Katalog: {e}", "HP catalog: {e}"));
-    match fetch_xml(&catalog_url(base, platform, os)) {
-        Ok(xml) => parse_catalog(&xml).map_err(|e| source(&format!("{e:#}"))),
+    let load = |os: &OsId| {
+        let xml = fetch_xml(&catalog_url(base, platform, os))?;
+        Ok(Catalog { packages: parse_catalog(&xml)?, os: os.clone(), from_service: false })
+    };
+    match load(os) {
+        Ok(catalog) => Ok(catalog),
         Err(HttpError::NotFound) => {
             let list = fetch_xml(&format!("{base}/platformList.cab")).map_err(|e| source(&e))?;
             let versions = available_versions(&list, platform).map_err(|e| source(&e))?;
+            if let Some(older) = older_version(&versions, os) {
+                return load(older).map_err(|e: HttpError| source(&e));
+            }
             Err(AppError::UnknownPlatform(if versions.is_empty() {
                 t!("HP führt die Platform-ID {platform} nicht im Katalog für Business-Geräte", "HP does not list platform ID {platform} in the catalog for business devices")
             } else {

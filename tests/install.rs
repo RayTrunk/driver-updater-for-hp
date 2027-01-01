@@ -1,4 +1,5 @@
 use drivercli::cache::Cache;
+use drivercli::choose::choices;
 use drivercli::devices::{Device, InstalledDriver, list_devices};
 use drivercli::inf::InfInfo;
 use drivercli::install::{Host, LocalSource, OnlineSource, install, map_pnputil};
@@ -34,6 +35,7 @@ fn treiber(name: &str, klasse: &str, id: &str) -> DriverEntry {
     DriverEntry {
         package_id: "sp1".into(),
         package_name: "Paket".into(),
+        release_type: "routine".into(),
         inf: format!(r"sp1\{name}\{name}.inf"),
         info: InfInfo {
             class: klasse.into(),
@@ -268,6 +270,8 @@ fn quelle_wird_nur_einmal_gelesen() {
         model: "EliteBook".into(),
         platform_id: "8b41".into(),
         os: "win11-25H2".parse().unwrap(),
+        computer_name: Some("PC-01".into()),
+        bios_version: Some("U23 Ver. 02.24.01".into()),
     };
     let base = store_dir(dir.path(), &sys.platform_id, &sys.os);
     fs::create_dir_all(&base).unwrap();
@@ -283,6 +287,64 @@ fn quelle_wird_nur_einmal_gelesen() {
     assert!(zweiter.failures.is_empty(), "nur einmal melden");
 }
 
+#[test]
+fn nur_ausgewaehlte_pakete_aus_dem_ordner() {
+    let dir = tempfile::tempdir().unwrap();
+    let sys = pro_mini();
+    let base = store_dir(dir.path(), &sys.platform_id, &sys.os);
+    fs::create_dir_all(&base).unwrap();
+    let mut b = treiber("b", "Net", "ID2");
+    b.package_id = "sp2".into();
+    let mut m = manifest(vec![treiber("a", "Net", "ID1"), b]);
+    m.platform_id = "8ac9".into();
+    m.failures = vec![("sp8".into(), "defekt".into()), ("sp9".into(), "defekt".into())];
+    save(&base, &m).unwrap();
+    let mut quelle = LocalSource::new(dir.path(), &sys);
+    assert_eq!(quelle.stock().unwrap().manifest.drivers.len(), 2);
+    let mut quelle = LocalSource::new(dir.path(), &sys);
+    quelle.restrict(vec!["sp2".into(), "sp7".into(), "sp9".into()]);
+    let s = quelle.stock().unwrap();
+    assert_eq!(s.manifest.drivers.iter().map(|d| d.package_id.as_str()).collect::<Vec<_>>(), ["sp2"]);
+    assert_eq!(s.failures.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["sp9", "sp7"], "sp7 fehlt im Ordner");
+    let s = quelle.stock().unwrap();
+    assert!(s.manifest.drivers.len() == 1 && s.failures.is_empty(), "gilt weiter, Fehler nur einmal");
+}
+
+fn pro_mini() -> SystemInfo {
+    SystemInfo {
+        manufacturer: "HP".into(),
+        model: "Pro Mini 400 G9".into(),
+        platform_id: "8AC9".into(),
+        os: "win11-25H2".parse().unwrap(),
+        computer_name: None,
+        bios_version: None,
+    }
+}
+
+/// Auswahl wie bei `--select`: Übersicht, ein Paket wählen, nur dieses bereitstellen.
+#[test]
+#[ignore = "braucht Internet"]
+fn auswahl_nach_der_uebersicht() {
+    let sys = pro_mini();
+    let fehlt = [geraet(r"ACPI\INTC1070", None)];
+    let work = tempfile::tempdir().unwrap();
+    let mut quelle = OnlineSource::new(&sys, work.path(), None, Cache::default());
+    let s = quelle.overview(&fehlt, &mut |_| {}).unwrap();
+    let liste = choices(&select(&s.manifest, &fehlt, &[]));
+    assert_eq!(liste.len(), 1);
+    assert!(!liste[0].release_type.is_empty());
+    let id = liste[0].package_id.clone();
+    quelle.restrict(vec![id.clone(), "sp1".into()]);
+    quelle.force = true;
+    let s = quelle.stock(&fehlt, &[], &mut |_| {}).unwrap();
+    assert!(s.manifest.drivers.iter().all(|d| d.package_id == id) && !s.manifest.drivers.is_empty());
+    assert!(s.base.join(&s.manifest.drivers[0].inf).is_file(), "liegt bereit");
+    assert_eq!(s.failures.len(), 1);
+    assert_eq!(s.failures[0].0, "sp1", "nicht im Katalog");
+    // Andere Pakete bleiben im Cache.
+    assert!(quelle.stock(&fehlt, &[], &mut |_| {}).unwrap().failures.is_empty(), "nur einmal melden");
+}
+
 /// Lädt wenige MB von HP: cargo test --test install -- --ignored
 #[test]
 #[ignore = "braucht Internet"]
@@ -292,6 +354,8 @@ fn zweiter_lauf_laedt_nichts_mehr() {
         model: "Pro Mini 400 G9".into(),
         platform_id: "8AC9".into(),
         os: "win11-25H2".parse().unwrap(),
+        computer_name: Some("PC-01".into()),
+        bios_version: Some("U23 Ver. 02.24.01".into()),
     };
     // Liefert Cache, Manifest und Zahl der Downloads.
     let lauf = |cache: Cache, geraete: &[Device], uebersicht: bool| {
@@ -339,16 +403,22 @@ fn scan_json() {
         model: "Pro Mini".into(),
         platform_id: "8AC9".into(),
         os: "win11-25H2".parse().unwrap(),
+        computer_name: Some("PC-01".into()),
+        bios_version: Some("U23 Ver. 02.24.01".into()),
     };
     let m = manifest(vec![treiber("a", "Net", "ID1"), treiber("b", "Net", "ID2")]);
     let geraete = [geraet("ID1", None), geraet("ID2", Some(("Intel", (2020, 1, 1), [1, 0, 0, 0])))];
-    write_scan_json(&datei, &sys, &select(&m, &geraete, &[]), &[], 10).unwrap();
+    write_scan_json(&datei, &sys, Some(&"win11-24H2".parse().unwrap()), &select(&m, &geraete, &[]), &[], 10).unwrap();
     let v: serde_json::Value = serde_json::from_slice(&fs::read(&datei).unwrap()).unwrap();
     assert_eq!(v["exit_code"], 10);
     assert_eq!(v["updates_available"], true);
+    assert_eq!(v["catalog_os"], "win11-24H2");
     assert_eq!(v["platform_id"], "8AC9");
+    assert_eq!(v["computer_name"], "PC-01");
+    assert_eq!(v["bios_version"], "U23 Ver. 02.24.01");
     let zeile = |s: &str| v["drivers"].as_array().unwrap().iter().find(|d| d["status"] == s).unwrap().clone();
     assert_eq!(zeile("missing")["installed"], serde_json::Value::Null);
+    assert_eq!(zeile("missing")["release_type"], "routine");
     assert_eq!(zeile("outdated")["installed"], "1.0.0.0");
     assert_eq!(zeile("outdated")["available"], "2.0.0.0");
 }
@@ -366,6 +436,8 @@ fn json_bei_fehler_und_neustart() {
         model: "EliteBook".into(),
         platform_id: "8b41".into(),
         os: "win11-25H2".parse().unwrap(),
+        computer_name: Some("PC-01".into()),
+        bios_version: Some("U23 Ver. 02.24.01".into()),
     };
     rep.finish(Some(&sys), 1);
     let v: serde_json::Value = serde_json::from_slice(&fs::read(&json).unwrap()).unwrap();
@@ -373,6 +445,8 @@ fn json_bei_fehler_und_neustart() {
     assert_eq!(v["reboot_required"], true);
     assert_eq!(v["platform_id"], "8b41");
     assert_eq!(v["model"], "EliteBook");
+    assert_eq!(v["computer_name"], "PC-01");
+    assert_eq!(v["bios_version"], "U23 Ver. 02.24.01");
     assert_eq!(v["os"], "win11-25H2");
     assert!(v["started"].as_str().unwrap().ends_with('Z'));
     assert!(v["finished"].as_str().unwrap().ends_with('Z'));

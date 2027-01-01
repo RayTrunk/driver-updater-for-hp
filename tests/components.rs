@@ -64,7 +64,7 @@ fn bauteile_dieses_rechners() {
 #[test]
 #[ignore = "braucht Internet"]
 fn echte_ssd_pakete_nennen_modellnummern() {
-    let alle = fetch_catalog("8AC9", &"win11-25H2".parse().unwrap()).unwrap();
+    let alle = fetch_catalog("8AC9", &"win11-25H2".parse().unwrap()).unwrap().packages;
     let samsung = firmware_packages(&alle).into_iter().find(|p| p.name.contains("Samsung")).unwrap();
     let cva = fetch_ssd_package(samsung).unwrap();
     assert!(cva.offer(&ssd("SAMSUNG MZVL4512HBJD-00BH1", "ALT")).is_some());

@@ -22,11 +22,11 @@ use windows::Win32::Security::{
 use windows::Win32::Storage::FileSystem::{CreateDirectoryW, GetDiskFreeSpaceExW};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_OPTION_VOLATILE, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW,
-    RegDeleteKeyW,     RegGetValueW, RegOpenKeyExW,
+    RegDeleteKeyW, RegGetValueW, RegOpenKeyExW,
 };
-use windows::Win32::System::SystemInformation::{GetSystemDirectoryW, GetSystemWindowsDirectoryW};
+use windows::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW, GetSystemDirectoryW, GetSystemWindowsDirectoryW};
 use windows::Win32::UI::Shell::IsUserAnAdmin;
-use windows::core::HSTRING;
+use windows::core::{HSTRING, PWSTR};
 
 /// Windows-Version, z. B. `win11-24H2`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,6 +66,9 @@ pub struct SystemInfo {
     pub model: String,
     pub platform_id: String,
     pub os: OsId,
+    pub computer_name: Option<String>,
+    /// Bei HP z. B. `U23 Ver. 02.24.01`
+    pub bios_version: Option<String>,
 }
 
 impl SystemInfo {
@@ -154,6 +157,13 @@ impl UntilReboot {
 
 const BIOS: &str = r"HARDWARE\DESCRIPTION\System\BIOS";
 
+fn read_computer_name() -> Option<String> {
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    unsafe { GetComputerNameExW(ComputerNameDnsHostname, Some(PWSTR(buf.as_mut_ptr())), &mut len) }.ok()?;
+    Some(String::from_utf16_lossy(&buf[..len as usize])).filter(|name| !name.is_empty())
+}
+
 /// Bei HP z. B. `U23 Ver. 02.24.01`
 pub fn read_bios_version() -> anyhow::Result<String> {
     reg_string(BIOS, "BIOSVersion")
@@ -171,6 +181,8 @@ pub fn read_system() -> anyhow::Result<SystemInfo> {
         model: reg_string(BIOS, "SystemProductName")?,
         platform_id: reg_string(BIOS, "BaseBoardProduct")?,
         os: OsId { major: if build >= 22000 { 11 } else { 10 }, release: release.to_ascii_uppercase() },
+        computer_name: read_computer_name(),
+        bios_version: read_bios_version().ok(),
     })
 }
 

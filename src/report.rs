@@ -3,7 +3,7 @@
 use crate::manifest::DriverEntry;
 use crate::outcome::{DriverResult, REBOOT_REQUIRED};
 use crate::select::{Candidate, Reason};
-use crate::system::SystemInfo;
+use crate::system::{OsId, SystemInfo};
 use serde::Serialize;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -21,6 +21,16 @@ pub fn version_text(v: [u16; 4]) -> String {
     v.map(|n| n.to_string()).join(".")
 }
 
+/// Wichtigkeit laut HP für die Anzeige, unbekannte Angaben unverändert
+pub fn release_type_text(release_type: &str) -> String {
+    match release_type {
+        "critical" => t!("kritisch", "critical"),
+        "recommended" => t!("empfohlen", "recommended"),
+        "routine" => t!("Routine", "routine"),
+        other => other.into(),
+    }
+}
+
 #[derive(Serialize)]
 struct DriverLine {
     inf: String,
@@ -34,6 +44,8 @@ struct DriverLine {
 struct Summary<'a> {
     exit_code: i32,
     reboot_required: bool,
+    computer_name: Option<&'a str>,
+    bios_version: Option<&'a str>,
     platform_id: Option<&'a str>,
     model: Option<&'a str>,
     os: Option<String>,
@@ -50,12 +62,14 @@ struct ScanLine<'a> {
     available: String,
     package_id: &'a str,
     package_name: &'a str,
+    release_type: Option<&'a str>,
 }
 
 /// Ergebnis von `scan` als JSON
 pub fn write_scan_json(
     path: &Path,
     sys: &SystemInfo,
+    catalog_os: Option<&OsId>,
     candidates: &[Candidate],
     failures: &[(String, String)],
     exit_code: i32,
@@ -73,6 +87,7 @@ pub fn write_scan_json(
             available: version_text(c.driver.info.version),
             package_id: &c.driver.package_id,
             package_name: &c.driver.package_name,
+            release_type: Some(c.driver.release_type.as_str()).filter(|r| !r.is_empty()),
         })
         .collect();
     let failures: Vec<_> =
@@ -80,9 +95,12 @@ pub fn write_scan_json(
     let summary = serde_json::json!({
         "exit_code": exit_code,
         "updates_available": candidates.iter().any(|c| c.reason != Reason::Unclear),
+        "computer_name": sys.computer_name,
+        "bios_version": sys.bios_version,
         "platform_id": sys.platform_id,
         "model": sys.model,
         "os": sys.os.to_string(),
+        "catalog_os": catalog_os.map(ToString::to_string),
         "created": timestamp(),
         "drivers": drivers,
         "failures": failures,
@@ -189,6 +207,8 @@ impl Report {
         let summary = Summary {
             exit_code,
             reboot_required: self.reboot || exit_code == REBOOT_REQUIRED,
+            computer_name: sys.and_then(|s| s.computer_name.as_deref()),
+            bios_version: sys.and_then(|s| s.bios_version.as_deref()),
             platform_id: sys.map(|s| s.platform_id.as_str()),
             model: sys.map(|s| s.model.as_str()),
             os: sys.map(|s| s.os.to_string()),

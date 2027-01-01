@@ -12,7 +12,7 @@ const ENGLISH: &[(&str, &str, &str)] = &[
     ("", "", "Finds, downloads and installs drivers for HP business devices"),
     ("info", "", "Show model, platform ID and Windows version"),
     ("scan", "", "Show missing and outdated drivers, install nothing"),
-    ("install", "", "Install matching drivers (requires administrator rights, never asks)"),
+    ("install", "", "Install matching drivers (requires administrator rights, only asks with --select)"),
     ("fetch", "", "Prepare a driver folder for --source"),
     ("firmware", "", "Show BIOS and firmware status. CAUTION: --flash-bios writes the BIOS"),
     ("update", "", "Check for a new version of drivercli, use --install to apply it"),
@@ -26,6 +26,8 @@ const ENGLISH: &[(&str, &str, &str)] = &[
     ("", "log", r"Log file [default: C:\Windows\Logs\drivercli\drivercli.log]"),
     ("", "silent", "No console output"),
     ("install", "skip_class", "Skip device classes, e.g. Net,Display"),
+    ("install", "only", "Install only these packages, e.g. sp175179,sp174725 (see drivercli scan)"),
+    ("install", "select", "Show a list in the terminal and install the selected packages"),
     ("install", "recheck", "Download and check all matching packages again, even if already done"),
     ("fetch", "platform", "Platform IDs of the models, e.g. 8b41,8c26 (see drivercli info)"),
     ("fetch", "os", "Windows version, e.g. win11-24H2"),
@@ -120,7 +122,7 @@ pub enum Command {
     Info,
     /// Fehlende und veraltete Treiber anzeigen, nichts installieren
     Scan(ScanArgs),
-    /// Passende Treiber installieren (Adminrechte nötig, keine Rückfragen)
+    /// Passende Treiber installieren (Adminrechte nötig, Rückfrage nur mit --select)
     Install(InstallArgs),
     /// Treiberordner für --source vorbereiten
     Fetch(FetchArgs),
@@ -166,6 +168,12 @@ pub struct FirmwareArgs {
     pub silent: bool,
 }
 
+fn softpaq_id(text: &str) -> Result<String, String> {
+    let id = text.trim().to_lowercase();
+    let valid = id.strip_prefix("sp").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
+    if valid { Ok(id) } else { Err(t!("erwartet z. B. sp175179", "expected e.g. sp175179")) }
+}
+
 #[derive(Debug, Args)]
 pub struct InstallArgs {
     /// Vorbereiteter Treiberordner, ohne Angabe wird direkt von HP geladen
@@ -174,6 +182,12 @@ pub struct InstallArgs {
     /// Geräteklassen auslassen, z. B. Net,Display
     #[arg(long, value_delimiter = ',')]
     pub skip_class: Vec<String>,
+    /// Nur diese Pakete installieren, z. B. sp175179,sp174725 (siehe drivercli scan)
+    #[arg(long, value_delimiter = ',', value_parser = softpaq_id)]
+    pub only: Vec<String>,
+    /// Liste im Terminal anzeigen und ausgewählte Pakete installieren
+    #[arg(long, conflicts_with_all = ["only", "json", "silent"])]
+    pub select: bool,
     /// Alle passenden Pakete erneut laden und prüfen, auch schon erledigte
     #[arg(long, conflicts_with = "source")]
     pub recheck: bool,

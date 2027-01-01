@@ -12,6 +12,8 @@ fn system(manufacturer: &str) -> SystemInfo {
         model: "Modell".into(),
         platform_id: "8b41".into(),
         os: "win11-25H2".parse().unwrap(),
+        computer_name: None,
+        bios_version: None,
     }
 }
 

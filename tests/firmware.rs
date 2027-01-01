@@ -74,7 +74,7 @@ fn exitcodes_des_bios_werkzeugs() {
 #[test]
 #[ignore = "braucht Internet"]
 fn echtes_bios_paket_vorbereiten() {
-    let alle = fetch_catalog("8AC9", &"win11-25H2".parse().unwrap()).unwrap();
+    let alle = fetch_catalog("8AC9", &"win11-25H2".parse().unwrap()).unwrap().packages;
     let paket = bios_package(&alle).unwrap();
     assert_eq!(paket.bios.as_ref().unwrap().family, "U23");
     let work = tempfile::tempdir().unwrap();
