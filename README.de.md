@@ -231,9 +231,9 @@ In ACMP sollten 0 und 3010 als Erfolg gelten.
 
 ## Getestet mit
 
-Bisher lief das Tool auf vier HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`), drei davon mit
+Bisher lief das Tool auf fünf HP Pro Mini 400 G9 (Platform-IDs `8AC9` und `8955`), vier davon mit
 Windows 11 25H2 und einer mit 24H2. Dort hat `scan` ohne Paket-Download dieselben 9 veralteten Pakete
-gefunden wie `scan --full` mit 1,2 GB Download. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
+gefunden wie `scan --full` mit 1,2 GB Download, und `install` hat 30 Treiber ohne Fehler installiert. Mit Version 0.6.0 hat `install --select` auf einem davon 28 Treiber ohne Fehler installiert,
 und das BIOS-Update von 02.21.00 auf 02.24.01 war erfolgreich, allerdings ohne BitLocker.
 
 Noch nicht ausprobiert:

@@ -226,9 +226,10 @@ Deployment tools should treat 0 and 3010 as success.
 
 ## Tested on
 
-So far the tool has run on four HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`), three of them with
+So far the tool has run on five HP Pro Mini 400 G9 (platform IDs `8AC9` and `8955`), four of them with
 Windows 11 25H2 and one with 24H2. On the latter, `scan` found the same 9 outdated packages without
-downloading any as `scan --full` did with a download of 1.2 GB. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
+downloading any as `scan --full` did with a download of 1.2 GB. A full
+run of `install` with 0.7.0 installed 30 drivers there without errors. With version 0.6.0, `install --select` installed 28 drivers on one of them without errors, and
 the BIOS update from 02.21.00 to 02.24.01 was successful, although without BitLocker.
 
 Not tried yet:
