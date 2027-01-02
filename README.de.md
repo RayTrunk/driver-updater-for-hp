@@ -15,6 +15,21 @@ einen eigenen Befehl.
 > sagen, für welche Geräte das Tool gedacht ist. Nutzung auf eigene Gefahr, besonders beim
 > BIOS-Update.
 
+## Installation
+
+Mit dem Windows-Paketmanager, in einer Konsole als Administrator:
+
+```powershell
+winget install RayTrunk.drivercli --scope machine
+```
+
+Öffne danach eine neue Konsole, damit Windows `drivercli` findet. Updates kommen mit
+`winget upgrade RayTrunk.drivercli`. Eine neue Version kann dort ein paar Tage später erscheinen.
+
+Oder lade `drivercli.exe` aus dem
+[neuesten Release](https://github.com/RayTrunk/driver-updater-for-hp/releases/latest). Es ist eine
+einzelne Datei ohne Setup.
+
 ## Von Hand
 
 Konsole als Administrator öffnen:
@@ -81,7 +96,8 @@ drivercli update --install    herunterladen, prüfen und diese EXE ersetzen
 Von allein aktualisiert sich `drivercli` nie. Die neue Datei wird nur eingespielt, wenn sie gültig
 vom Herausgeber signiert ist, die SHA-256-Prüfsumme passt und sie sich mit der erwarteten Version
 meldet. Sonst bleibt die alte Datei. Die Vorgängerversion liegt bis zum nächsten Start als
-`drivercli.exe.old` daneben.
+`drivercli.exe.old` daneben. Wurde `drivercli` mit Winget installiert, verweist es nur auf
+`winget upgrade`.
 
 Jedes Release enthält `drivercli.exe.sha256`. Von Hand vergleichst du die Datei so:
 

@@ -14,6 +14,21 @@ that updates the BIOS.
 > does it provide support. HP is a trademark of HP Inc. and is mentioned here only to say which
 > devices the tool is made for. Use it at your own risk, especially the BIOS update.
 
+## Installation
+
+With the Windows Package Manager, in a console as administrator:
+
+```powershell
+winget install RayTrunk.drivercli --scope machine
+```
+
+Open a new console afterwards so that Windows finds `drivercli`. Updates come with
+`winget upgrade RayTrunk.drivercli`. A new version can take a few days to appear there.
+
+Or download `drivercli.exe` from the
+[latest release](https://github.com/RayTrunk/driver-updater-for-hp/releases/latest). It is a single
+file and needs no setup.
+
 ## By hand
 
 Open a console as administrator:
@@ -80,7 +95,7 @@ drivercli update --install    download it, verify it and replace this EXE
 `drivercli` never updates itself on its own. The new file is only put in place if it carries a valid
 signature from the publisher, its SHA-256 checksum matches and it reports the expected version.
 Otherwise the old file stays. The previous version remains next to it as `drivercli.exe.old` until
-the next start.
+the next start. If `drivercli` was installed with winget, it only points to `winget upgrade`.
 
 Every release contains `drivercli.exe.sha256`. To check a download by hand, compare it with:
 
